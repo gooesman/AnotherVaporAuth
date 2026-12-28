@@ -5,6 +5,7 @@ enum ConfirmationType {
   unknown,
   trade,
   marketListing,
+  marketPriceChange,
   featureOptOut,
   phoneChange,
   accountRecovery,
@@ -73,6 +74,8 @@ class Confirmation {
         return ConfirmationType.apiKey;
       case 11:
         return ConfirmationType.familyJoin;
+      case 14:
+        return ConfirmationType.marketPriceChange;
       default:
         return ConfirmationType.unknown;
     }
