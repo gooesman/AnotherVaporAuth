@@ -3800,4 +3800,27 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get marketWatchTrendNote =>
       'Änderung zum vorherigen Preis in derselben Währung auf diesem Bildschirm. Artikel mit weniger als zwei Preisen stehen am Ende.';
+
+  @override
+  String get marketHistoryBought => 'Gekauft';
+
+  @override
+  String get marketHistorySold => 'Verkauft';
+
+  @override
+  String get marketHistoryListed => 'Angeboten';
+
+  @override
+  String get marketHistoryRemoved => 'Angebot entfernt';
+
+  @override
+  String get marketHistoryOther => 'Marktaktivität';
+
+  @override
+  String get marketHistoryEmpty =>
+      'Auf dieser Seite gibt es keine Markttransaktionen.';
+
+  @override
+  String get marketHistoryFailed =>
+      'Marktverlauf konnte nicht geladen werden. Bitte später erneut versuchen.';
 }

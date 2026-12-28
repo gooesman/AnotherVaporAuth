@@ -1028,5 +1028,12 @@
   "marketWatchScope": "Les filtres et le tri s’appliquent aux résultats chargés. Les prix sont vérifiés à l’affichage.",
   "marketWatchTrendUp": "Plus forte hausse",
   "marketWatchTrendDown": "Plus forte baisse",
-  "marketWatchTrendNote": "Évolution par rapport au prix précédent dans la même devise sur cet écran. Les articles sans deux prix passent en dernier."
+  "marketWatchTrendNote": "Évolution par rapport au prix précédent dans la même devise sur cet écran. Les articles sans deux prix passent en dernier.",
+  "marketHistoryBought": "Achat",
+  "marketHistorySold": "Vente",
+  "marketHistoryListed": "Mise en vente",
+  "marketHistoryRemoved": "Retrait",
+  "marketHistoryOther": "Activité du marché",
+  "marketHistoryEmpty": "Aucune transaction sur cette page.",
+  "marketHistoryFailed": "Impossible de charger l’historique du marché. Réessayez plus tard."
 }

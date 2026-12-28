@@ -6604,6 +6604,48 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Change since the previous quote on this screen. Items with fewer than two quotes appear last.'**
   String get marketWatchTrendNote;
+
+  /// No description provided for @marketHistoryBought.
+  ///
+  /// In en, this message translates to:
+  /// **'Purchased'**
+  String get marketHistoryBought;
+
+  /// No description provided for @marketHistorySold.
+  ///
+  /// In en, this message translates to:
+  /// **'Sold'**
+  String get marketHistorySold;
+
+  /// No description provided for @marketHistoryListed.
+  ///
+  /// In en, this message translates to:
+  /// **'Listed'**
+  String get marketHistoryListed;
+
+  /// No description provided for @marketHistoryRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Listing removed'**
+  String get marketHistoryRemoved;
+
+  /// No description provided for @marketHistoryOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Market activity'**
+  String get marketHistoryOther;
+
+  /// No description provided for @marketHistoryEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No market transactions on this page.'**
+  String get marketHistoryEmpty;
+
+  /// No description provided for @marketHistoryFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load market history. Try again later.'**
+  String get marketHistoryFailed;
 }
 
 class _AppLocalizationsDelegate

@@ -1028,5 +1028,12 @@
   "marketWatchScope": "Фильтры и сортировка применяются к загруженным результатам. Цены запрашиваются при показе предмета.",
   "marketWatchTrendUp": "Сначала рост",
   "marketWatchTrendDown": "Сначала падение",
-  "marketWatchTrendNote": "Изменение к прошлой цене в той же валюте на этом экране. Предметы с менее чем двумя ценами идут последними."
+  "marketWatchTrendNote": "Изменение к прошлой цене в той же валюте на этом экране. Предметы с менее чем двумя ценами идут последними.",
+  "marketHistoryBought": "Куплено",
+  "marketHistorySold": "Продано",
+  "marketHistoryListed": "Выставлено",
+  "marketHistoryRemoved": "Снято с продажи",
+  "marketHistoryOther": "Событие на рынке",
+  "marketHistoryEmpty": "На этой странице нет операций.",
+  "marketHistoryFailed": "Не удалось загрузить историю рынка. Повторите попытку позже."
 }

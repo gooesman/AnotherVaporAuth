@@ -5,6 +5,14 @@ block followed by a 中文 block. The format follows
 [Keep a Changelog](https://keepachangelog.com/). This fork promotes verified
 preview builds through its [manual release process](docs/fork-releases.md).
 
+## [v1.6.1] — 2026-12-28 · Fork
+
+### Changed
+- View market history in GooeSteamKit on Windows and Android. Open it under My Listings to load one page at a time. Purchases show the total paid and sales show net proceeds in the transaction currency.
+
+### 改进
+- Windows 和 Android 都能在「我的出售」中直接查看市场交易记录。进入后按页加载，按原币种显示买入实付和卖出实收，返回时取消未完成的记录请求。
+
 ## [v1.6.0] — 2026-12-28 · Fork
 
 ### Added

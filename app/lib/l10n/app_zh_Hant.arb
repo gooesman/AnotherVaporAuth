@@ -1222,5 +1222,12 @@
   "marketWatchScope": "僅篩選和排序已載入的結果，商品顯示時再查價。",
   "marketWatchTrendUp": "漲幅優先",
   "marketWatchTrendDown": "跌幅優先",
-  "marketWatchTrendNote": "漲跌幅對比本頁面上一次同幣別報價。報價不足兩次的商品排在最後。"
+  "marketWatchTrendNote": "漲跌幅對比本頁面上一次同幣別報價。報價不足兩次的商品排在最後。",
+  "marketHistoryBought": "買入",
+  "marketHistorySold": "賣出",
+  "marketHistoryListed": "上架",
+  "marketHistoryRemoved": "下架",
+  "marketHistoryOther": "市集動態",
+  "marketHistoryEmpty": "本頁暫無市集交易記錄。",
+  "marketHistoryFailed": "暫時無法讀取市集交易記錄，請稍後重試。"
 }

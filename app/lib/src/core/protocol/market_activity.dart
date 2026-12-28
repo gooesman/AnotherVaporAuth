@@ -1,6 +1,8 @@
 import 'dart:convert';
 
+import '../../services/steam_api_client.dart';
 import '../json_coerce.dart';
+import '../models/market_history.dart';
 import '../models/market_search.dart';
 import '../models/steam_guard_account.dart';
 import 'community_session.dart';
@@ -43,11 +45,25 @@ extension MarketActivity on MarketClient {
       'l': api.steamLanguage,
     }, cookies: account == null ? null : communityCookies(account));
     final data = json['data'];
+    if (name == 'QueryMyHistory' && data is Map) {
+      final result = asInt(data['eResult']);
+      if (result == 21) throw CommunityAuthException(401, path);
+      if (result == 84) throw SteamApiException(84, 'Steam rate limit', path);
+    }
     if (data is! Map<String, dynamic> ||
         (data.containsKey('eResult') && asInt(data['eResult']) != 1)) {
       throw const FormatException('Missing market action data');
     }
     return data;
+  }
+
+  Future<MarketHistoryPage> marketHistory(
+    SteamGuardAccount account,
+    int start,
+  ) async {
+    if (start < 0) throw ArgumentError.value(start, 'start');
+    final data = await _query('QueryMyHistory', [start, 50], account: account);
+    return MarketHistoryPage.fromJson(data, start);
   }
 
   Future<MarketBook> orderBook(

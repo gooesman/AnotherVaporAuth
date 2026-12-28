@@ -1583,5 +1583,12 @@
   "marketWatchScope": "仅筛选和排序已加载的结果，商品显示时再查价。",
   "marketWatchTrendUp": "涨幅优先",
   "marketWatchTrendDown": "跌幅优先",
-  "marketWatchTrendNote": "涨跌幅对比本页面上一次同币种报价。报价不足两次的商品排在最后。"
+  "marketWatchTrendNote": "涨跌幅对比本页面上一次同币种报价。报价不足两次的商品排在最后。",
+  "marketHistoryBought": "买入",
+  "marketHistorySold": "卖出",
+  "marketHistoryListed": "上架",
+  "marketHistoryRemoved": "下架",
+  "marketHistoryOther": "市场动态",
+  "marketHistoryEmpty": "本页暂无市场交易记录。",
+  "marketHistoryFailed": "暂时无法读取市场交易记录，请稍后重试。"
 }

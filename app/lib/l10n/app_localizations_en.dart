@@ -3773,4 +3773,26 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get marketWatchTrendNote =>
       'Change since the previous quote on this screen. Items with fewer than two quotes appear last.';
+
+  @override
+  String get marketHistoryBought => 'Purchased';
+
+  @override
+  String get marketHistorySold => 'Sold';
+
+  @override
+  String get marketHistoryListed => 'Listed';
+
+  @override
+  String get marketHistoryRemoved => 'Listing removed';
+
+  @override
+  String get marketHistoryOther => 'Market activity';
+
+  @override
+  String get marketHistoryEmpty => 'No market transactions on this page.';
+
+  @override
+  String get marketHistoryFailed =>
+      'Could not load market history. Try again later.';
 }

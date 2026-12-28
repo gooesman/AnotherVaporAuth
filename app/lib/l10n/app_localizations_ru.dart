@@ -3862,4 +3862,26 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get marketWatchTrendNote =>
       'Изменение к прошлой цене в той же валюте на этом экране. Предметы с менее чем двумя ценами идут последними.';
+
+  @override
+  String get marketHistoryBought => 'Куплено';
+
+  @override
+  String get marketHistorySold => 'Продано';
+
+  @override
+  String get marketHistoryListed => 'Выставлено';
+
+  @override
+  String get marketHistoryRemoved => 'Снято с продажи';
+
+  @override
+  String get marketHistoryOther => 'Событие на рынке';
+
+  @override
+  String get marketHistoryEmpty => 'На этой странице нет операций.';
+
+  @override
+  String get marketHistoryFailed =>
+      'Не удалось загрузить историю рынка. Повторите попытку позже.';
 }

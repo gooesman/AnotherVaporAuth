@@ -103,8 +103,12 @@ figures. For supported items you can also view case contents or inspect the firs
 20 listings, including CS2 wear and accessories, and star a specific listing.
 Steam watchlist import merges recognizable products with your favorites.
 
-Under **My Listings**, use the menu to see buy orders or open Steam's market
-history. Editing a listing calculates the buyer total and seller proceeds with
+Under **My Listings**, use the menu to see buy orders or select **Market
+history** to view transactions in the app. History loads only when opened,
+one page at a time. Purchases show the amount paid including fees and taxes,
+and sales show the proceeds in the original wallet currency.
+
+Editing a listing calculates the buyer total and seller proceeds with
 Steam's fee rules. A price change can require another confirmation. Withdrawing
 the change leaves the original listing in place.
 

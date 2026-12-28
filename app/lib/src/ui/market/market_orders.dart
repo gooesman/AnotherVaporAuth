@@ -8,6 +8,7 @@ import '../../core/protocol/market_activity.dart';
 import '../../core/steam_currency.dart';
 import '../../services/steam_request_scope.dart';
 import 'item_market_actions.dart';
+import 'market_history_screen.dart';
 
 class MarketOrdersMenu extends ConsumerWidget {
   const MarketOrdersMenu({super.key, required this.account});
@@ -19,14 +20,15 @@ class MarketOrdersMenu extends ConsumerWidget {
     return PopupMenuButton<String>(
       itemBuilder: (_) => [
         PopupMenuItem(value: 'buyorders', child: Text(l.marketBuyOrders)),
-        PopupMenuItem(
-          value: 'history',
-          child: Text('${l.marketTransactions} ↗'),
-        ),
+        PopupMenuItem(value: 'history', child: Text(l.marketTransactions)),
       ],
       onSelected: (route) {
         if (route == 'history') {
-          _open(context, ref, 'history');
+          Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => MarketHistoryScreen(account: account),
+            ),
+          );
         } else {
           showDialog<void>(
             context: context,
@@ -38,11 +40,11 @@ class MarketOrdersMenu extends ConsumerWidget {
   }
 }
 
-Future<void> _open(BuildContext context, WidgetRef ref, String page) async {
+Future<void> _openBuyOrders(BuildContext context, WidgetRef ref) async {
   var opened = false;
   try {
     opened = await ref.read(itemMarketLauncherProvider)(
-      Uri.https('steamcommunity.com', '/market/$page'),
+      Uri.https('steamcommunity.com', '/market/buyorders'),
     );
   } catch (_) {}
   if (context.mounted && !opened) {
@@ -152,7 +154,7 @@ class _OrdersState extends ConsumerState<_Orders> {
       ),
       actions: [
         TextButton(
-          onPressed: () => _open(context, ref, 'buyorders'),
+          onPressed: () => _openBuyOrders(context, ref),
           child: Text(l.itemMarketOpen),
         ),
         TextButton(

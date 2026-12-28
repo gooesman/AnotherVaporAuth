@@ -1098,5 +1098,12 @@
   "marketWatchScope": "Filter und Sortierung gelten für geladene Treffer. Preise werden beim Anzeigen abgerufen.",
   "marketWatchTrendUp": "Größter Anstieg",
   "marketWatchTrendDown": "Größter Rückgang",
-  "marketWatchTrendNote": "Änderung zum vorherigen Preis in derselben Währung auf diesem Bildschirm. Artikel mit weniger als zwei Preisen stehen am Ende."
+  "marketWatchTrendNote": "Änderung zum vorherigen Preis in derselben Währung auf diesem Bildschirm. Artikel mit weniger als zwei Preisen stehen am Ende.",
+  "marketHistoryBought": "Gekauft",
+  "marketHistorySold": "Verkauft",
+  "marketHistoryListed": "Angeboten",
+  "marketHistoryRemoved": "Angebot entfernt",
+  "marketHistoryOther": "Marktaktivität",
+  "marketHistoryEmpty": "Auf dieser Seite gibt es keine Markttransaktionen.",
+  "marketHistoryFailed": "Marktverlauf konnte nicht geladen werden. Bitte später erneut versuchen."
 }

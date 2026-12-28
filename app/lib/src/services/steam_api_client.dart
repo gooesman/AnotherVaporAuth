@@ -191,6 +191,8 @@ class SteamApiClient {
             if (cookies != null) 'Cookie': _cookieHeader(cookies),
             if (path == '/market/actions' || path == '/market/orderbook')
               'x-valve-request-type': 'queryAction',
+            if (path == '/market/actions' && query['q'] == 'QueryMyHistory')
+              'Referer': '$communityBase/market/history',
             'X-Requested-With': 'com.valvesoftware.android.steam.community',
           },
         ),

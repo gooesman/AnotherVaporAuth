@@ -1829,5 +1829,12 @@
   "marketWatchScope": "Applies to loaded results. Prices are checked as items become visible.",
   "marketWatchTrendUp": "Largest rise",
   "marketWatchTrendDown": "Largest drop",
-  "marketWatchTrendNote": "Change since the previous quote on this screen. Items with fewer than two quotes appear last."
+  "marketWatchTrendNote": "Change since the previous quote on this screen. Items with fewer than two quotes appear last.",
+  "marketHistoryBought": "Purchased",
+  "marketHistorySold": "Sold",
+  "marketHistoryListed": "Listed",
+  "marketHistoryRemoved": "Listing removed",
+  "marketHistoryOther": "Market activity",
+  "marketHistoryEmpty": "No market transactions on this page.",
+  "marketHistoryFailed": "Could not load market history. Try again later."
 }

@@ -3817,4 +3817,26 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get marketWatchTrendNote =>
       'Évolution par rapport au prix précédent dans la même devise sur cet écran. Les articles sans deux prix passent en dernier.';
+
+  @override
+  String get marketHistoryBought => 'Achat';
+
+  @override
+  String get marketHistorySold => 'Vente';
+
+  @override
+  String get marketHistoryListed => 'Mise en vente';
+
+  @override
+  String get marketHistoryRemoved => 'Retrait';
+
+  @override
+  String get marketHistoryOther => 'Activité du marché';
+
+  @override
+  String get marketHistoryEmpty => 'Aucune transaction sur cette page.';
+
+  @override
+  String get marketHistoryFailed =>
+      'Impossible de charger l’historique du marché. Réessayez plus tard.';
 }

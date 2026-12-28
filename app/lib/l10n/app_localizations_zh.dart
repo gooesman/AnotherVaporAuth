@@ -3561,6 +3561,27 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get marketWatchTrendNote => '涨跌幅对比本页面上一次同币种报价。报价不足两次的商品排在最后。';
+
+  @override
+  String get marketHistoryBought => '买入';
+
+  @override
+  String get marketHistorySold => '卖出';
+
+  @override
+  String get marketHistoryListed => '上架';
+
+  @override
+  String get marketHistoryRemoved => '下架';
+
+  @override
+  String get marketHistoryOther => '市场动态';
+
+  @override
+  String get marketHistoryEmpty => '本页暂无市场交易记录。';
+
+  @override
+  String get marketHistoryFailed => '暂时无法读取市场交易记录，请稍后重试。';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -7127,4 +7148,25 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get marketWatchTrendNote => '漲跌幅對比本頁面上一次同幣別報價。報價不足兩次的商品排在最後。';
+
+  @override
+  String get marketHistoryBought => '買入';
+
+  @override
+  String get marketHistorySold => '賣出';
+
+  @override
+  String get marketHistoryListed => '上架';
+
+  @override
+  String get marketHistoryRemoved => '下架';
+
+  @override
+  String get marketHistoryOther => '市集動態';
+
+  @override
+  String get marketHistoryEmpty => '本頁暫無市集交易記錄。';
+
+  @override
+  String get marketHistoryFailed => '暫時無法讀取市集交易記錄，請稍後重試。';
 }
