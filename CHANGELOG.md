@@ -5,6 +5,26 @@ block followed by a 中文 block. The format follows
 [Keep a Changelog](https://keepachangelog.com/). This fork promotes verified
 preview builds through its [manual release process](docs/fork-releases.md).
 
+## [v1.6.0] — 2026-12-28 · Fork
+
+### Added
+- Save and reorder searches and products, group or rename favorites, pin individual listings and merge supported Steam watchlist products. Selected favorites sync over encrypted WebDAV.
+- Load the order book, recent sales chart, case contents and CS2 listing details on demand. View buy orders and open Steam market history from My Listings.
+- Edit buyer totals and seller proceeds using Steam fee rates and caps. Review a matching mobile price confirmation or withdraw the price change separately.
+- Scan a login QR image from the phone gallery and choose whether Steam should remember the login.
+
+### Fixed
+- Restrict automatic sale confirmations to unambiguous listing IDs returned for this batch. Keep recent wallet and listing data visible with its timestamp during short network failures.
+
+### 新增
+- 收藏商品、单条挂单和带条件的搜索，支持别名、分组、拖动排序、导入 Steam 关注商品及加密同步。
+- 按需查看买卖盘、成交走势、箱子内容和 CS2 单件磨损与配饰。「我的出售」增加求购列表和 Steam 交易记录入口。
+- 根据 Steam 费率和封顶规则双向计算买家支付与卖家实收。可以核对本次改价的手机确认，或单独撤回改价申请。
+- 手机支持从相册扫码，批准登录时可以选择是否记住登录。
+
+### 修复
+- 自动确认上架仅处理本批次返回且唯一匹配的挂单编号。网络短暂异常时，钱包和出售列表可显示带时间的近期缓存。
+
 ## [v1.5.22] — 2026-11-26 · Fork
 
 ### Added

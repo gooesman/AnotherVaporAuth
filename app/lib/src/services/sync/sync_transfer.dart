@@ -647,7 +647,8 @@ Iterable<MapEntry<String, SyncSelection>> _selectedSettings(
 bool _allSettingsSelected(SyncSelection selection) =>
     selection.settings && selection.favorites && selection.acceleration;
 
-/// Keep local-only favorites; the remote wins for the same product and currency.
+/// Keep local-only favorites in place. Shared rows take the remote order
+/// and metadata, then new rows are appended in remote order.
 Map<String, dynamic> _mergeFavorites(Object? local, Object? remote) {
   Map<String, dynamic> checked(Object? raw) {
     if (raw == null) return {'items': <dynamic>[], 'currency': null};
@@ -655,6 +656,7 @@ Map<String, dynamic> _mergeFavorites(Object? local, Object? remote) {
     final value = raw.cast<String, dynamic>();
     final currency = value['currency'];
     if (value['items'] is! List ||
+        (value.containsKey('searches') && value['searches'] is! List) ||
         (currency != null &&
             (currency is! int || currency < 1 || currency > 32))) {
       throw const FormatException('Invalid market favorites');
@@ -666,6 +668,7 @@ Map<String, dynamic> _mergeFavorites(Object? local, Object? remote) {
           item['market_hash_name'] is! String ||
           (item['market_hash_name'] as String).isEmpty ||
           (item['market_hash_name'] as String).length > 4096 ||
+          (item.containsKey('listing_ids') && item['listing_ids'] is! List) ||
           const ['name', 'icon_url', 'type', 'rarity_color'].any(
             (key) =>
                 item[key] is! String || (item[key] as String).length > 8192,
@@ -679,9 +682,49 @@ Map<String, dynamic> _mergeFavorites(Object? local, Object? remote) {
   final first = checked(local);
   if (remote == null) throw const FormatException('Invalid market favorites');
   final second = checked(remote);
-  final items = <(int, String), dynamic>{};
-  for (final item in [...first['items'] as List, ...second['items'] as List]) {
-    items[(item['appid'] as int, item['market_hash_name'] as String)] = item;
+  List<dynamic> merge(String field, Object Function(Map) key) {
+    Map<Object, Map> rows(Map doc) {
+      final result = <Object, Map>{};
+      for (final row in doc[field] as List? ?? const []) {
+        if (row is! Map) throw const FormatException('Invalid favorite');
+        result[key(row)] = row.cast<String, dynamic>();
+      }
+      return result;
+    }
+
+    final here = rows(first);
+    final there = rows(second);
+    if (field == 'items') {
+      for (final id in there.keys.where(here.containsKey)) {
+        final localIds = here[id]!['listing_ids'] as List?;
+        if (localIds == null || localIds.isEmpty) continue;
+        final row = there[id]!;
+        there[id] = <String, dynamic>{
+          ...row.cast<String, dynamic>(),
+          'listing_ids': {
+            ...?row['listing_ids'] as List?,
+            ...localIds,
+          }.toList(),
+        };
+      }
+    }
+    final shared = there.keys.where(here.containsKey).iterator;
+    return [
+      for (final id in here.keys)
+        if (there.containsKey(id) && shared.moveNext())
+          there[shared.current]
+        else
+          here[id],
+      for (final id in there.keys)
+        if (!here.containsKey(id)) there[id],
+    ];
   }
-  return {...first, ...second, 'items': items.values.toList()};
+
+  return {
+    ...first,
+    ...second,
+    'items': merge('items', (row) => (row['appid'], row['market_hash_name'])),
+    if (first.containsKey('searches') || second.containsKey('searches'))
+      'searches': merge('searches', parseSavedMarketSearch),
+  };
 }

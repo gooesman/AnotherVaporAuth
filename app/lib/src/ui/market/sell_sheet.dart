@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -11,23 +10,43 @@ import '../../core/models/confirmation.dart';
 import '../../core/models/steam_guard_account.dart';
 import '../../core/models/steam_item.dart';
 import '../../core/protocol/confirmations_client.dart';
+import '../../core/protocol/market_client.dart';
+import '../../core/steam_currency.dart';
 import '../../services/steam_api_client.dart';
 import '../error_text.dart';
 
-/// The market-listing confirmations in [latest] that are NOT in the
-/// [preExistingCreatorIds] snapshot — i.e. the ones created since the snapshot.
-/// Auto-confirm uses this so it only ever approves the current listing, never
-/// a market confirmation the user already had pending.
+/// Match only the listing IDs in successful mobile sell responses. A new
+/// confirmation alone could be from a concurrent sale on another device.
 @visibleForTesting
 List<Confirmation> newMarketConfirmations(
-  Set<String> preExistingCreatorIds,
+  List<Confirmation> before,
   List<Confirmation> latest,
+  List<String> mobileListingIds,
 ) {
+  Set<String> unique(Iterable<String> values) {
+    final seen = <String>{};
+    final duplicates = <String>{};
+    for (final id in values) {
+      if (!seen.add(id)) duplicates.add(id);
+    }
+    return seen..removeAll(duplicates);
+  }
+
+  final expected = unique(mobileListingIds)
+    ..removeAll(before.map((c) => c.creatorId));
+  final creators = unique(latest.map((c) => c.creatorId));
+  final ids = unique(latest.map((c) => c.id))
+    ..removeAll(before.map((c) => c.id));
   return latest
       .where(
         (c) =>
             c.type == ConfirmationType.marketListing &&
-            !preExistingCreatorIds.contains(c.creatorId),
+            expected.contains(c.creatorId) &&
+            creators.contains(c.creatorId) &&
+            ids.contains(c.id) &&
+            SellResult.validId(c.creatorId) &&
+            SellResult.validId(c.id) &&
+            SellResult.validId(c.nonce),
       )
       .toList();
 }
@@ -48,7 +67,8 @@ int? parsePriceToMinor(String s) {
 
 /// True only when the whole batch for this listing was actually approved.
 @visibleForTesting
-bool autoConfirmSucceeded(BatchResult r) => r.failed == 0 && r.ok > 0;
+bool autoConfirmSucceeded(BatchResult r, int expected) =>
+    expected > 0 && r.failed == 0 && r.ok == expected;
 
 /// Bottom sheet to list an inventory item for sale: market price + trend,
 /// two linked price fields (you receive ⇄ buyer pays) computed with Steam's
@@ -73,13 +93,15 @@ class SellSheet extends ConsumerStatefulWidget {
 class _SellSheetState extends ConsumerState<SellSheet> {
   final _receive = TextEditingController();
   final _buyer = TextEditingController();
-  late final MarketFees _fees = MarketFees(widget.wallet);
+  MarketFees? _fees;
+  FeeBreakdown? _quote;
+  bool _loadingFees = true;
+  bool _feesAuthExpired = false;
 
   MarketPrice? _price;
   List<double> _history = const [];
   bool _loadingPrice = true;
   bool _busy = false;
-  bool _syncing = false;
   late bool _autoConfirm;
   int _quantity = 1;
   String? _error;
@@ -95,6 +117,7 @@ class _SellSheetState extends ConsumerState<SellSheet> {
             .manifest
             .autoConfirmMarketTransactions ??
         false;
+    _loadFees();
     _load();
   }
 
@@ -103,6 +126,21 @@ class _SellSheetState extends ConsumerState<SellSheet> {
     _receive.dispose();
     _buyer.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadFees() async {
+    try {
+      final fees = await ref
+          .read(marketClientProvider)
+          .feeStructure(widget.account, widget.item.appid, widget.wallet);
+      if (mounted) setState(() => _fees = fees);
+    } on CommunityAuthException {
+      if (mounted) setState(() => _feesAuthExpired = true);
+    } catch (_) {
+      // Keep price entry disabled until we know both rates and caps.
+    } finally {
+      if (mounted) setState(() => _loadingFees = false);
+    }
   }
 
   Future<void> _load() async {
@@ -133,40 +171,34 @@ class _SellSheetState extends ConsumerState<SellSheet> {
 
   String _fromMinor(int m) => (m / 100).toStringAsFixed(2);
 
-  void _onReceiveChanged(String s) {
-    if (_syncing) return;
-    _syncing = true;
-    final minor = parsePriceToMinor(s) ?? 0;
-    _buyer.text = minor > 0
-        ? _fromMinor(
-            _fees.buyerPays(minor, publisherPct: widget.item.publisherFeePct),
-          )
-        : '';
-    _syncing = false;
-  }
-
-  void _onBuyerChanged(String s) {
-    if (_syncing) return;
-    _syncing = true;
-    final minor = parsePriceToMinor(s) ?? 0;
-    _receive.text = minor > 0
-        ? _fromMinor(
-            _fees.receiveFromTotal(
-              minor,
-              publisherPct: widget.item.publisherFeePct,
-            ),
-          )
-        : '';
-    _syncing = false;
+  void _priceChanged(String value, {required bool buyer}) {
+    final minor = parsePriceToMinor(value);
+    final quote = minor == null
+        ? null
+        : buyer
+        ? _fees?.quoteFromTotal(minor)
+        : _fees?.quoteFromReceive(minor);
+    final other = buyer ? _receive : _buyer;
+    other.text = quote == null
+        ? ''
+        : _fromMinor(buyer ? quote.receive : quote.buyerPays);
+    final l = AppLocalizations.of(context);
+    setState(() {
+      _quote = quote;
+      _error = value.isEmpty || quote != null
+          ? null
+          : minor == null
+          ? l.marketInvalidPrice
+          : l.marketInexactPrice;
+    });
   }
 
   Future<void> _list() async {
     final l = AppLocalizations.of(context);
-    final minor = parsePriceToMinor(_receive.text) ?? 0;
-    if (minor <= 0) {
-      setState(() => _error = l.marketInvalidPrice);
-      return;
-    }
+    final quote = _quote;
+    if (quote == null || _busy) return;
+    final ids = widget.assetIds.take(_quantity).toSet();
+    final autoConfirm = _autoConfirm;
     setState(() {
       _busy = true;
       _error = null;
@@ -180,20 +212,19 @@ class _SellSheetState extends ConsumerState<SellSheet> {
       // here — never a pending market confirmation the user set up elsewhere.
       // If this fetch fails we can't tell old from new, so we skip auto-confirm
       // entirely (safer than risking approving something unintended).
-      Set<String>? preExistingCreatorIds;
-      try {
-        final pre = await confirmations.fetch(widget.account);
-        preExistingCreatorIds = pre
-            .where((c) => c.type == ConfirmationType.marketListing)
-            .map((c) => c.creatorId)
-            .toSet();
-      } catch (_) {
-        preExistingCreatorIds = null;
+      List<Confirmation>? before;
+      if (autoConfirm) {
+        try {
+          before = await confirmations.fetch(widget.account);
+        } catch (_) {
+          // The listing can still proceed with manual confirmation.
+        }
+        if (!mounted) return;
       }
 
-      final ids = widget.assetIds.take(_quantity).toList();
       var listed = 0;
-      var needsConf = false;
+      var pending = 0;
+      final mobileListingIds = <String>[];
       var authExpired = false;
       var consecFails = 0;
       String? failMsg;
@@ -207,13 +238,16 @@ class _SellSheetState extends ConsumerState<SellSheet> {
           final r = await market.sell(
             widget.account,
             widget.item,
-            minor,
+            quote.receive,
             assetId: assetId,
           );
           if (r.success) {
             listed++;
             consecFails = 0;
-            needsConf = needsConf || r.requiresConfirmation;
+            if (r.requiresConfirmation) {
+              pending++;
+              if (r.mobileListingId case final id?) mobileListingIds.add(id);
+            }
           } else {
             failMsg = r.message;
           }
@@ -237,29 +271,22 @@ class _SellSheetState extends ConsumerState<SellSheet> {
       }
       // Auto-confirm only the confirmations that appeared for THIS listing.
       // Pointless on a dead session — every mobileconf call would fail too.
-      var autoConfirmedOk = false;
       BatchResult? confirmRes;
-      if (!authExpired &&
-          needsConf &&
-          _autoConfirm &&
-          preExistingCreatorIds != null) {
+      if (!authExpired && mobileListingIds.isNotEmpty && before != null) {
         try {
           final latest = await confirmations.fetch(widget.account);
+          if (!mounted) return;
           final newConfs = newMarketConfirmations(
-            preExistingCreatorIds,
+            before,
             latest,
+            mobileListingIds,
           );
           if (newConfs.isNotEmpty) {
-            final res = await confirmations.respondMultiple(
+            confirmRes = await confirmations.respondMultiple(
               widget.account,
               newConfs,
               true,
             );
-            // "Confirmed" may only be claimed when every confirmation for
-            // this listing actually went through — a silent failure here is
-            // an unconfirmed listing the user believes is live (lost sale).
-            confirmRes = res;
-            autoConfirmedOk = autoConfirmSucceeded(res);
           }
         } catch (_) {
           // The listing itself already succeeded; fall through to the
@@ -275,17 +302,15 @@ class _SellSheetState extends ConsumerState<SellSheet> {
         msg = l.marketListedSessionExpired(listed, ids.length);
       } else if (listed < ids.length) {
         msg = l.marketListedPartial(listed, ids.length);
-      } else if (needsConf && !autoConfirmedOk) {
+      } else if (pending > 0 &&
+          (confirmRes == null || !autoConfirmSucceeded(confirmRes, pending))) {
         msg = (confirmRes != null && confirmRes.ok > 0)
-            ? l.marketConfirmPartial(
-                confirmRes.ok, confirmRes.ok + confirmRes.failed)
+            ? l.marketConfirmPartial(confirmRes.ok, pending)
             : l.marketListed;
       } else {
         msg = l.marketListedDone;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(msg)),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     } on CommunityAuthException {
       // The session cookie was already stale before anything listed — point
       // the user at re-auth instead of echoing a raw exception.
@@ -309,7 +334,6 @@ class _SellSheetState extends ConsumerState<SellSheet> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final t = Theme.of(context).extension<AvaTokens>()!;
-    final fmt = [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]'))];
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: Container(
@@ -319,9 +343,9 @@ class _SellSheetState extends ConsumerState<SellSheet> {
           border: Border.all(color: t.line, width: t.borderWidth),
         ),
         padding: context.rInsets(all: 20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: ListView(
+          padding: EdgeInsets.zero,
+          shrinkWrap: true,
           children: [
             Row(
               children: [
@@ -350,7 +374,7 @@ class _SellSheetState extends ConsumerState<SellSheet> {
             if (_loadingPrice)
               const LinearProgressIndicator()
             else ...[
-              Row(
+              Wrap(
                 children: [
                   if (_price?.lowest != null)
                     Text(
@@ -377,7 +401,7 @@ class _SellSheetState extends ConsumerState<SellSheet> {
                     children: [
                       Positioned.fill(
                         child: CustomPaint(
-                          painter: _Sparkline(_history, t.accent, t.line),
+                          painter: MarketSparkline(_history, t.accent, t.line),
                         ),
                       ),
                       Positioned(
@@ -412,8 +436,7 @@ class _SellSheetState extends ConsumerState<SellSheet> {
                   child: _priceField(
                     _receive,
                     l.marketYouReceive,
-                    fmt,
-                    _onReceiveChanged,
+                    (value) => _priceChanged(value, buyer: false),
                     t,
                   ),
                 ),
@@ -422,29 +445,59 @@ class _SellSheetState extends ConsumerState<SellSheet> {
                   child: _priceField(
                     _buyer,
                     l.marketBuyerPays,
-                    fmt,
-                    _onBuyerChanged,
+                    (value) => _priceChanged(value, buyer: true),
                     t,
                   ),
                 ),
               ],
             ),
             SizedBox(height: context.r(4)),
-            Text(
-              l.marketFeeNote,
-              style: TextStyle(color: t.muted, fontSize: context.r(11)),
-            ),
+            if (_loadingFees)
+              const LinearProgressIndicator()
+            else if (_fees == null)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _feesAuthExpired
+                          ? l.sessionExpired
+                          : l.marketFeesUnavailable,
+                      style: TextStyle(color: t.bad, fontSize: context.r(12)),
+                    ),
+                  ),
+                  if (widget.wallet.hasMarketRounding)
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          _loadingFees = true;
+                          _feesAuthExpired = false;
+                        });
+                        _loadFees();
+                      },
+                      child: Text(l.commonRetry),
+                    ),
+                ],
+              )
+            else
+              Text(
+                _quote == null
+                    ? l.marketFeeNote
+                    : '${l.marketSteamFee} ${_fromMinor(_quote!.steamFee)} · '
+                          '${l.marketPublisherFee} ${_fromMinor(_quote!.publisherFee)}',
+                style: TextStyle(color: t.muted, fontSize: context.r(11)),
+              ),
             if (widget.assetIds.length > 1)
               Padding(
                 padding: context.rInsets(v: 8),
-                child: Row(
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       '${l.marketQuantity}  ',
                       style: TextStyle(color: t.text, fontSize: context.r(14)),
                     ),
                     IconButton(
-                      onPressed: _quantity > 1
+                      onPressed: !_busy && _quantity > 1
                           ? () => setState(() => _quantity--)
                           : null,
                       icon: const Icon(Icons.remove_circle_outline),
@@ -458,7 +511,7 @@ class _SellSheetState extends ConsumerState<SellSheet> {
                       ),
                     ),
                     IconButton(
-                      onPressed: _quantity < widget.assetIds.length
+                      onPressed: !_busy && _quantity < widget.assetIds.length
                           ? () => setState(() => _quantity++)
                           : null,
                       icon: const Icon(Icons.add_circle_outline),
@@ -467,9 +520,8 @@ class _SellSheetState extends ConsumerState<SellSheet> {
                       '/ ${widget.assetIds.length}',
                       style: TextStyle(color: t.muted, fontSize: context.r(13)),
                     ),
-                    const Spacer(),
                     TextButton(
-                      onPressed: _quantity < widget.assetIds.length
+                      onPressed: !_busy && _quantity < widget.assetIds.length
                           ? () => setState(
                               () => _quantity = widget.assetIds.length,
                             )
@@ -485,7 +537,10 @@ class _SellSheetState extends ConsumerState<SellSheet> {
                 contentPadding: EdgeInsets.zero,
                 dense: true,
                 value: _autoConfirm,
-                onChanged: (v) => setState(() => _autoConfirm = v),
+                onChanged: _busy
+                    ? null
+                    : (v) => setState(() => _autoConfirm = v),
+                subtitle: _autoConfirm ? Text(l.marketAutoConfirmInfo) : null,
                 title: Text(
                   l.marketAutoConfirm,
                   style: TextStyle(fontSize: context.r(13)),
@@ -495,7 +550,7 @@ class _SellSheetState extends ConsumerState<SellSheet> {
             if (_error != null) Text(_error!, style: TextStyle(color: t.bad)),
             SizedBox(height: context.r(12)),
             FilledButton(
-              onPressed: _busy ? null : _list,
+              onPressed: _busy || _quote == null ? null : _list,
               child: _busy
                   ? const SizedBox(
                       width: 18,
@@ -513,18 +568,22 @@ class _SellSheetState extends ConsumerState<SellSheet> {
   Widget _priceField(
     TextEditingController c,
     String label,
-    List<TextInputFormatter> fmt,
     ValueChanged<String> onChanged,
     AvaTokens t,
   ) {
     return TextField(
       controller: c,
+      enabled: !_busy && _fees != null,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      inputFormatters: fmt,
+      // Validate the entire paste. Stripping a sign or other unexpected
+      // characters could turn malformed input into a different valid price.
       onChanged: onChanged,
       style: TextStyle(fontSize: context.r(20), fontWeight: FontWeight.w600),
       decoration: InputDecoration(
         labelText: label,
+        suffixText: _fees == null
+            ? null
+            : steamCurrencyCode(widget.wallet.currency),
         isDense: true,
         contentPadding: context.rInsets(h: 12, v: 10),
         border: const OutlineInputBorder(),
@@ -564,12 +623,12 @@ class _SparkLabel extends StatelessWidget {
   }
 }
 
-/// A tiny price-trend line.
-class _Sparkline extends CustomPainter {
+/// Market price history shared by the sell sheet and item details.
+class MarketSparkline extends CustomPainter {
   final List<double> data;
   final Color line;
   final Color grid;
-  _Sparkline(this.data, this.line, this.grid);
+  MarketSparkline(this.data, this.line, this.grid);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -610,5 +669,5 @@ class _Sparkline extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Sparkline old) => old.data != data;
+  bool shouldRepaint(MarketSparkline old) => old.data != data;
 }

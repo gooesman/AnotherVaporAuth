@@ -189,7 +189,8 @@ class SteamApiClient {
           responseType: ResponseType.plain,
           headers: {
             if (cookies != null) 'Cookie': _cookieHeader(cookies),
-            if (path == '/market/actions') 'x-valve-request-type': 'queryAction',
+            if (path == '/market/actions' || path == '/market/orderbook')
+              'x-valve-request-type': 'queryAction',
             'X-Requested-With': 'com.valvesoftware.android.steam.community',
           },
         ),
@@ -419,10 +420,27 @@ class SteamApiClient {
   Future<Map<String, dynamic>> updateSellListingPrice(
     String listingId, int unitPrice, int currencyId, Map<String, String> cookies,
   ) async {
+    final data = await _listingMutation(
+      'UpdateSellListingPrice', [listingId, unitPrice, currencyId], cookies,
+    );
+    if (data is! Map<String, dynamic>) {
+      throw const FormatException('Missing Steam price update result.');
+    }
+    return data;
+  }
+
+  Future<bool> discardPriceChange(String listingId, Map<String, String> cookies) async {
+    if (!RegExp(r'^[1-9]\d*$').hasMatch(listingId)) throw ArgumentError('Invalid listing');
+    return await _listingMutation('DiscardSellListingPriceChange', [listingId], cookies) == 1;
+  }
+
+  Future<Object?> _listingMutation(
+    String action, List<Object> params, Map<String, String> cookies,
+  ) async {
     const path = '/market/actions';
     final resp = await _dio.post<String>(
       '$communityBase$path',
-      data: {'m': 'UpdateSellListingPrice', 'mp': [listingId, unitPrice, currencyId]},
+      data: {'m': action, 'mp': params},
       options: Options(
         followRedirects: false,
         responseType: ResponseType.plain,
@@ -440,10 +458,7 @@ class SteamApiClient {
       throw SteamApiException(2, 'HTTP ${resp.statusCode}', path, httpStatus: resp.statusCode);
     }
     final body = jsonDecode(resp.data ?? '');
-    if (body is! Map || body['data'] is! Map<String, dynamic>) {
-      throw const FormatException('Missing Steam price update result.');
-    }
-    return body['data'] as Map<String, dynamic>;
+    return body is Map ? body['data'] : null;
   }
 
   /// Warms up a `store.steampowered.com` session and returns the cookie jar to

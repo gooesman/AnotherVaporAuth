@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:ava/src/core/models/market_search.dart';
 import 'package:ava/src/core/models/steam_item.dart';
 import 'package:ava/src/core/protocol/market_client.dart';
 import 'package:ava/src/services/steam_api_client.dart';
@@ -34,6 +35,84 @@ MarketSearchPriceKey _key(String name, [int currency = 23]) =>
     (440, name, currency, 'english');
 
 void main() {
+  test(
+    'localized quotes parse grouped units exactly and reject ambiguous amounts',
+    () {
+      expect(marketQuoteMinor('¥ 0.06'), 6);
+      expect(marketQuoteMinor('2 345,67 €'), 234567);
+      expect(marketQuoteMinor('€ 2.345,67'), 234567);
+      expect(marketQuoteMinor(r'$2,345.67'), 234567);
+      expect(marketQuoteMinor('₩ 3,100'), 310000);
+      for (final text in ['1,23,45', '--', '-0.03', '1 USD 2', '1.125.44']) {
+        expect(marketQuoteMinor(text), isNull);
+      }
+    },
+  );
+
+  testWidgets(
+    'price filters and trend sorting only use actual same-currency observations',
+    (tester) async {
+      final market = _Market();
+      final prices = MarketSearchPrices(
+        ItemMarketPriceCache(market, checked: true),
+      );
+      addTearDown(prices.dispose);
+      final rows = [
+        for (final name in ['offscreen', 'up', 'down'])
+          MarketSearchItem(
+            appid: 440,
+            name: name,
+            marketHashName: name,
+            lowestPriceMinor: 1,
+            listingCount: 1,
+          ),
+      ];
+      Iterable<String> order(
+        MarketSearchSort sort, {
+        int? min,
+        int? max,
+        int currency = 23,
+      }) => prices
+          .filter(rows, (min: min, max: max, sort: sort), currency, 'english')
+          .map((item) => item.name);
+      Future<void> read(String name, int value) async {
+        prices.reset();
+        prices.cache.clear();
+        market.onPrice = (_, _) async => MarketPrice(lowest: '¥ $value.00');
+        prices.visible('visible', _key(name));
+        await tester.pump();
+      }
+
+      await read('up', 1);
+      prices.reset();
+      prices.visible('visible', _key('up'));
+      await tester.pump();
+      expect(prices.change(_key('up')), isNull);
+      await read('down', 40);
+      await read('up', 3);
+      market.onPrice = (_, _) async => const MarketPrice(lowest: '¥ 30.00');
+      prices.reset();
+      prices.visible('visible', _key('down'));
+      await tester.pump();
+      expect(prices.change(_key('up')), 2);
+      expect(prices.change(_key('down')), -0.25);
+      expect(order(MarketSearchSort.rise), ['up', 'down', 'offscreen']);
+      expect(order(MarketSearchSort.drop), ['down', 'up', 'offscreen']);
+      expect(order(MarketSearchSort.priceAsc), ['up', 'down', 'offscreen']);
+      expect(order(MarketSearchSort.priceDesc), ['down', 'up', 'offscreen']);
+      expect(order(MarketSearchSort.priceDesc, min: 300, max: 300), [
+        'up',
+        'offscreen',
+      ]);
+      expect(order(MarketSearchSort.rise, currency: 1), [
+        'offscreen',
+        'up',
+        'down',
+      ]);
+      expect(market.calls.map((call) => call.$2), ['up', 'down', 'up', 'down']);
+    },
+  );
+
   testWidgets(
     'last visible reader leaving cancels its quote without caching failure',
     (tester) async {

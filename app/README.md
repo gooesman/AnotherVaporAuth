@@ -98,6 +98,7 @@ below and in the [fork guide](../docs/windows-steam-switch.md#validation):
   five-minute bounded page/quote caching and cancellation when hidden. Inventory and
   personal listings load only on their active tabs.
 - Encrypted WebDAV settings sync includes market favorite identities/metadata,
+  pinned listing IDs, saved searches and their filters, groups, labels, order,
   the selected currency and acceleration subscription, excluding cached prices
   and runtime state. Compare local/remote fields before uploading or pulling one
   row: each account is separate, while settings/favorites/subscription remain one
@@ -175,7 +176,7 @@ below and in the [fork guide](../docs/windows-steam-switch.md#validation):
   and Steam-served item names stay English); `test/app/locales_test.dart`
   fails if they drift apart
 
-Last recorded verification: `flutter analyze` clean, **1889 tests pass** (crypto RFC vectors,
+Last recorded verification: `flutter analyze` clean, **1934 tests pass** (crypto RFC vectors,
 TOTP/confirmation cross-impl vectors, protobuf round-trip incl. family-groups
 codec, trade-offer/model JSON, hold-button haptics, AccountStore end-to-end,
 entitlement signature/grace/clock-skew, sessions-client revoke HMAC vectors,
@@ -214,7 +215,7 @@ Do not uninstall the old app to bypass a signature mismatch. See the
 
 ```sh
 flutter pub get --enforce-lockfile
-flutter test                       # 1889 tests
+flutter test                       # 1934 tests
 flutter build linux --release      # build/linux/x64/release/bundle (~27MB)
 flutter run -d linux               # or windows / macos
 

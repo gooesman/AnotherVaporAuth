@@ -104,8 +104,10 @@ class _Approval extends QrApprovalClient {
     SteamGuardAccount account,
     QrChallenge challenge, {
     required bool approve,
+    bool rememberPassword = true,
   }) async {
     responses++;
+    expect(rememberPassword, isTrue);
     expect(account.steamId, _id);
     expect(challenge.clientId, 123);
     expect(approve, isTrue);
@@ -134,9 +136,15 @@ class _QueuedApproval extends QrApprovalClient {
     SteamGuardAccount account,
     QrChallenge challenge, {
     required bool approve,
+    bool rememberPassword = true,
   }) {
     entered.complete();
-    return super.respond(account, challenge, approve: approve);
+    return super.respond(
+      account,
+      challenge,
+      approve: approve,
+      rememberPassword: rememberPassword,
+    );
   }
 }
 

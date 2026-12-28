@@ -6340,6 +6340,270 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Completed items are kept. You can retry the unfinished items.'**
   String get syncPartialRetry;
+
+  /// No description provided for @dashboardCachedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh failed. Showing data from {time}.'**
+  String dashboardCachedAt(String time);
+
+  /// No description provided for @approveRememberPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Remember my password on this device'**
+  String get approveRememberPassword;
+
+  /// No description provided for @approvePickImage.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick QR code from gallery'**
+  String get approvePickImage;
+
+  /// No description provided for @approveNoQrInImage.
+  ///
+  /// In en, this message translates to:
+  /// **'No QR code found in that image.'**
+  String get approveNoQrInImage;
+
+  /// No description provided for @marketWatchImport.
+  ///
+  /// In en, this message translates to:
+  /// **'Import from Steam'**
+  String get marketWatchImport;
+
+  /// No description provided for @marketWatchImportEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No importable products in the Steam watchlist.'**
+  String get marketWatchImportEmpty;
+
+  /// No description provided for @marketDepth.
+  ///
+  /// In en, this message translates to:
+  /// **'Order book & sales'**
+  String get marketDepth;
+
+  /// No description provided for @marketBid.
+  ///
+  /// In en, this message translates to:
+  /// **'Highest bid'**
+  String get marketBid;
+
+  /// No description provided for @marketContents.
+  ///
+  /// In en, this message translates to:
+  /// **'Contents'**
+  String get marketContents;
+
+  /// No description provided for @marketOffers.
+  ///
+  /// In en, this message translates to:
+  /// **'First 20 listings · Steam currency'**
+  String get marketOffers;
+
+  /// No description provided for @marketWear.
+  ///
+  /// In en, this message translates to:
+  /// **'Wear'**
+  String get marketWear;
+
+  /// No description provided for @marketBuyOrders.
+  ///
+  /// In en, this message translates to:
+  /// **'Buy orders'**
+  String get marketBuyOrders;
+
+  /// No description provided for @marketNoOrders.
+  ///
+  /// In en, this message translates to:
+  /// **'No active buy orders'**
+  String get marketNoOrders;
+
+  /// No description provided for @marketTransactions.
+  ///
+  /// In en, this message translates to:
+  /// **'Market history'**
+  String get marketTransactions;
+
+  /// No description provided for @marketDiscardChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw price change'**
+  String get marketDiscardChange;
+
+  /// No description provided for @marketDiscardHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Withdraw only the pending price change? The original listing stays on sale.'**
+  String get marketDiscardHint;
+
+  /// No description provided for @marketDiscarded.
+  ///
+  /// In en, this message translates to:
+  /// **'Price change withdrawn.'**
+  String get marketDiscarded;
+
+  /// No description provided for @marketDifference.
+  ///
+  /// In en, this message translates to:
+  /// **'Difference vs lowest ask'**
+  String get marketDifference;
+
+  /// No description provided for @marketRepricePending.
+  ///
+  /// In en, this message translates to:
+  /// **'Pending price change'**
+  String get marketRepricePending;
+
+  /// No description provided for @marketFeesUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Steam fee information is unavailable. The buyer price cannot be calculated.'**
+  String get marketFeesUnavailable;
+
+  /// No description provided for @marketInexactPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'This price does not match Steam’s pricing rules. Try a different amount.'**
+  String get marketInexactPrice;
+
+  /// No description provided for @marketSteamFee.
+  ///
+  /// In en, this message translates to:
+  /// **'Steam fee'**
+  String get marketSteamFee;
+
+  /// No description provided for @marketPublisherFee.
+  ///
+  /// In en, this message translates to:
+  /// **'Game fee'**
+  String get marketPublisherFee;
+
+  /// No description provided for @marketAutoConfirmInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'Only matching listing IDs are approved. Confirm other listings manually.'**
+  String get marketAutoConfirmInfo;
+
+  /// No description provided for @marketWatchSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save search'**
+  String get marketWatchSave;
+
+  /// No description provided for @marketWatchQueries.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved searches'**
+  String get marketWatchQueries;
+
+  /// No description provided for @marketWatchEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit favorite'**
+  String get marketWatchEdit;
+
+  /// No description provided for @marketWatchAlias.
+  ///
+  /// In en, this message translates to:
+  /// **'Display name'**
+  String get marketWatchAlias;
+
+  /// No description provided for @marketWatchGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Group'**
+  String get marketWatchGroup;
+
+  /// No description provided for @marketWatchGroups.
+  ///
+  /// In en, this message translates to:
+  /// **'All groups'**
+  String get marketWatchGroups;
+
+  /// No description provided for @marketWatchUngrouped.
+  ///
+  /// In en, this message translates to:
+  /// **'Ungrouped'**
+  String get marketWatchUngrouped;
+
+  /// No description provided for @marketWatchReorder.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag to reorder'**
+  String get marketWatchReorder;
+
+  /// No description provided for @marketWatchFilters.
+  ///
+  /// In en, this message translates to:
+  /// **'Filter and sort'**
+  String get marketWatchFilters;
+
+  /// No description provided for @marketWatchSort.
+  ///
+  /// In en, this message translates to:
+  /// **'Sort by'**
+  String get marketWatchSort;
+
+  /// No description provided for @marketWatchDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Steam order'**
+  String get marketWatchDefault;
+
+  /// No description provided for @marketWatchMin.
+  ///
+  /// In en, this message translates to:
+  /// **'Minimum price'**
+  String get marketWatchMin;
+
+  /// No description provided for @marketWatchMax.
+  ///
+  /// In en, this message translates to:
+  /// **'Maximum price'**
+  String get marketWatchMax;
+
+  /// No description provided for @marketWatchPriceAsc.
+  ///
+  /// In en, this message translates to:
+  /// **'Price ↑'**
+  String get marketWatchPriceAsc;
+
+  /// No description provided for @marketWatchPriceDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Price ↓'**
+  String get marketWatchPriceDesc;
+
+  /// No description provided for @marketWatchRangeError.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the price range.'**
+  String get marketWatchRangeError;
+
+  /// No description provided for @marketWatchScope.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies to loaded results. Prices are checked as items become visible.'**
+  String get marketWatchScope;
+
+  /// No description provided for @marketWatchTrendUp.
+  ///
+  /// In en, this message translates to:
+  /// **'Largest rise'**
+  String get marketWatchTrendUp;
+
+  /// No description provided for @marketWatchTrendDown.
+  ///
+  /// In en, this message translates to:
+  /// **'Largest drop'**
+  String get marketWatchTrendDown;
+
+  /// No description provided for @marketWatchTrendNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Change since the previous quote on this screen. Items with fewer than two quotes appear last.'**
+  String get marketWatchTrendNote;
 }
 
 class _AppLocalizationsDelegate

@@ -21,6 +21,8 @@ class WalletInfo {
   final double publisherFeePct; // wallet_publisher_fee_percent_default (0.10)
   final int marketMinimum; // wallet_market_minimum (minor units)
   final int currencyIncrement; // wallet_currency_increment
+  final int? tradeMaxBalance; // wallet_trade_max_balance
+  final bool hasMarketRounding;
 
   const WalletInfo({
     required this.currency,
@@ -30,6 +32,8 @@ class WalletInfo {
     required this.currencyIncrement,
     this.balance,
     this.delayedBalance,
+    this.tradeMaxBalance,
+    this.hasMarketRounding = true,
   });
 
   /// Safe default (USD-like) used until the real wallet is fetched.
@@ -39,6 +43,7 @@ class WalletInfo {
     publisherFeePct: 0.10,
     marketMinimum: 1,
     currencyIncrement: 1,
+    hasMarketRounding: false,
   );
 
   /// Parses the `g_rgWalletInfo` object (values are strings).
@@ -55,6 +60,11 @@ class WalletInfo {
     publisherFeePct: _asDouble(j['wallet_publisher_fee_percent_default']),
     marketMinimum: asInt(j['wallet_market_minimum']),
     currencyIncrement: asInt(j['wallet_currency_increment']).clamp(1, 1 << 30),
+    tradeMaxBalance: asIntOrNull(j['wallet_trade_max_balance']),
+    hasMarketRounding:
+        (j['success'] == true || j['success'] == 1 || j['success'] == '1') &&
+        ['wallet_currency', 'wallet_market_minimum', 'wallet_currency_increment']
+            .every((key) => (int.tryParse('${j[key]}', radix: 10) ?? 0) > 0),
   );
 }
 
@@ -180,10 +190,16 @@ class MarketListing {
   // currency ID. The converted display price can be in another currency.
   final int? listingCurrencyId;
   final int? originalUnitPrice;
+  final bool hasPendingPriceChange;
+  int? get originalCurrency {
+    final id = listingCurrencyId;
+    return id != null && id >= 2000 ? id - 2000 : id;
+  }
 
   bool get canReprice =>
+      !hasPendingPriceChange &&
       state == MarketListingState.active &&
-      (listingCurrencyId ?? 0) > 0 &&
+      (originalCurrency ?? 0) > 0 &&
       (originalUnitPrice ?? 0) > 0;
 
   const MarketListing({
@@ -202,6 +218,7 @@ class MarketListing {
     this.priceAvailable = true,
     this.listingCurrencyId,
     this.originalUnitPrice,
+    this.hasPendingPriceChange = false,
   });
 
   /// Amount the seller receives = buyer price − fee.
@@ -240,6 +257,8 @@ class MarketListing {
       iconUrl: _icon(asset['icon_url'] as String?),
       buyerPrice: price + fee,
       listingCurrencyId: asIntOrNull(j['currencyid']),
+      hasPendingPriceChange: j['has_pending_price_change'] == true ||
+          asInt(j['has_pending_price_change']) == 1,
       originalUnitPrice:
           asIntOrNull(j['original_price_per_unit']) ??
           asIntOrNull(j['price_per_unit']) ??

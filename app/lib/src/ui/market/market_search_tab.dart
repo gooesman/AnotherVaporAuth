@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,7 +18,12 @@ import '../../services/steam_request_scope.dart';
 import '../error_text.dart';
 import '../widgets/steam_image_provider.dart';
 import 'item_market_actions.dart';
+import 'market_detail_extras.dart';
 import 'market_search_prices.dart';
+import 'market_watchlist_import.dart';
+import 'sell_sheet.dart' show parsePriceToMinor;
+
+part 'market_watch_controls.dart';
 
 typedef _AccountKey = (int, bool, String?, String?, String?, Object?);
 typedef _Query = ({String text, int? appid, int currency, String language});
@@ -63,6 +69,10 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
   String? _language;
   int? _currency;
   int? _appid;
+  String? _group;
+  bool _editing = false;
+  MarketSearchFilter _filter = defaultMarketFilter;
+  bool _resumePage = false;
   bool? _favoritesMode;
   _Query? _submitted;
   List<MarketSearchItem> _items = const [];
@@ -93,7 +103,13 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
   MarketSearchPrices _newPrices(MarketClient client) => MarketSearchPrices(
     ItemMarketPriceCache(client, now: ref.read(clockProvider), checked: true),
     now: ref.read(clockProvider),
-  );
+  )..addListener(_quotesChanged);
+
+  void _quotesChanged() {
+    if (_filter != defaultMarketFilter && _favoritesMode != true) {
+      setState(() {});
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -139,11 +155,21 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (mounted) {
-      setState(() {
-        _foreground = state == AppLifecycleState.resumed;
-        if (!_foreground) _cancel();
-      });
+    final foreground = state == AppLifecycleState.resumed;
+    if (!mounted || foreground == _foreground) return;
+    setState(() => _foreground = foreground);
+    if (!foreground) {
+      final pending = _loading;
+      _cancel();
+      _resumePage = pending;
+    } else if (_resumePage) {
+      _resumePage = false;
+      final query = _submitted;
+      if (query != null &&
+          _retryStart != null &&
+          _current(_generation, query, _client)) {
+        _load(query, _retryStart!);
+      }
     }
   }
 
@@ -163,6 +189,7 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
   }
 
   void _cancel() {
+    _resumePage = false;
     _generation++;
     _scope?.cancel();
     _scope = null;
@@ -179,7 +206,10 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
     _hasMore = false;
     _error = null;
     _retryStart = null;
-    if (clearCache) _cache.clear();
+    if (clearCache) {
+      _cache.clear();
+      _prices.clearChanges();
+    }
   }
 
   @override
@@ -195,6 +225,7 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
 
   bool _current(int generation, _Query query, MarketClient client) =>
       mounted &&
+      _foreground &&
       widget.active &&
       generation == _generation &&
       _account == _accountKey(widget.account) &&
@@ -222,7 +253,7 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
   }
 
   Future<void> _load(_Query query, int start, {bool force = false}) async {
-    if (!widget.active || query.text.isEmpty) return;
+    if (!widget.active || !_foreground || query.text.isEmpty) return;
     if (_loading && !force) return;
     _cancel();
     final generation = _generation;
@@ -337,10 +368,11 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
       context: context,
       builder: (_) => _MarketItemDetails(
         item: item,
+        account: widget.account,
         currency: query.currency,
         client: client,
         lifetime: lifetime,
-        cache: _prices.cache,
+        prices: _prices,
         initialPrice: initialPrice,
         showListingCount: _favoritesMode != true,
       ),
@@ -376,9 +408,12 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
       final saved = next.asData?.value;
       if (saved == null) return;
       setState(() {
-        _favoritesMode ??= saved.items.isNotEmpty;
+        _favoritesMode ??= saved.isNotEmpty;
         if (_favoritesMode == true &&
-            previous?.asData?.value.items != saved.items) {
+            !listEquals(
+              previous?.asData?.value.items.map((e) => e.favoriteKey).toList(),
+              saved.items.map((e) => e.favoriteKey).toList(),
+            )) {
           _cancel();
         }
         if (saved.currency != null && saved.currency != _currency) {
@@ -390,11 +425,31 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
     final saved = favorites.asData?.value;
     // A provider can already be loaded when entering this page.
     if (_favoritesMode == null && saved != null) {
-      _favoritesMode = saved.items.isNotEmpty;
+      _favoritesMode = saved.isNotEmpty;
       _currency = saved.currency ?? _currency;
     }
     final showingFavorites = _favoritesMode == true;
-    final items = showingFavorites ? saved?.items ?? const [] : _items;
+    final groups = {
+      for (final entry in saved?.info.values ?? const <MarketFavoriteInfo>[])
+        if (entry.group.isNotEmpty) entry.group,
+    };
+    if (_group != '' && !groups.contains(_group) || groups.isEmpty) {
+      _group = null;
+    }
+    bool inGroup(Object key) =>
+        _group == null || (saved?.info[key]?.group ?? '') == _group;
+    final searches = showingFavorites
+        ? saved?.searches.where(inGroup).toList() ?? const <SavedMarketSearch>[]
+        : const <SavedMarketSearch>[];
+    final items = showingFavorites
+        ? saved?.items.where((item) => inGroup(item.favoriteKey)).toList() ??
+              const <MarketSearchItem>[]
+        : _prices.filter(
+            _items,
+            _filter,
+            _currency!,
+            _client.api.steamLanguage,
+          );
     final l = AppLocalizations.of(context);
     final tokens = Theme.of(context).extension<AvaTokens>()!;
     return CustomScrollView(
@@ -404,9 +459,62 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
       slivers: [
         SliverPadding(
           padding: context.rSafeInsets(all: 16).copyWith(bottom: 8),
-          sliver: SliverToBoxAdapter(child: _form(l)),
+          sliver: SliverToBoxAdapter(child: _form(l, saved, groups)),
         ),
-        if (showingFavorites && items.isEmpty)
+        if (searches.isNotEmpty) ...[
+          SliverToBoxAdapter(child: _message(l.marketWatchQueries)),
+          SliverPadding(
+            padding: context.rSafeInsets(h: 16).copyWith(top: 0, bottom: 0),
+            sliver: _rows(searches.length, _editing ? searches : null, (
+              context,
+              index,
+            ) {
+              final search = searches[index];
+              final info = saved!.info[search];
+              return Card(
+                key: ValueKey(search),
+                margin: EdgeInsets.only(bottom: context.r(8)),
+                child: ListTile(
+                  leading: _editing
+                      ? _handle(l, index)
+                      : const Icon(Icons.saved_search),
+                  title: Text(
+                    _label(search.query, info),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    [
+                      if (info?.alias.isNotEmpty == true) search.query,
+                      if (info?.group.isNotEmpty == true) info!.group,
+                      _games[search.appid] ??
+                          (search.appid == null
+                              ? l.marketSearchAllGames
+                              : 'App ${search.appid}'),
+                      steamCurrencyCode(search.currency),
+                      if (search.filter != defaultMarketFilter)
+                        _summary(l, search.filter),
+                    ].join(' · '),
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  onTap: _editing
+                      ? () => _edit(search, search.query)
+                      : () => _openSearch(search),
+                  onLongPress: () => _edit(search, search.query),
+                  trailing: _editing
+                      ? _editButton(l, search, search.query)
+                      : IconButton(
+                          tooltip: l.marketFavoriteRemove,
+                          icon: const Icon(Icons.star_rounded),
+                          onPressed: () => _write(_store.removeSearch(search)),
+                        ),
+                ),
+              );
+            }),
+          ),
+        ],
+        if (showingFavorites && items.isEmpty && searches.isEmpty)
           SliverToBoxAdapter(child: _message(l.marketFavoriteEmpty))
         else if (!showingFavorites && _submitted == null)
           SliverToBoxAdapter(child: _message(l.marketSearchEmpty))
@@ -414,14 +522,27 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
             !_loading &&
             _error == null &&
             _retryStart == null &&
-            _items.isEmpty)
+            items.isEmpty)
           SliverToBoxAdapter(child: _message(l.marketSearchNoResults)),
         SliverPadding(
           padding: context.rSafeInsets(h: 16).copyWith(top: 0, bottom: 0),
-          sliver: SliverList.builder(
-            itemCount: items.length,
-            itemBuilder: (context, index) {
+          sliver: _rows(
+            items.length,
+            showingFavorites && _editing
+                ? [for (final item in items) item.favoriteKey]
+                : null,
+            (context, index) {
               final item = items[index];
+              final info = showingFavorites
+                  ? saved?.info[item.favoriteKey]
+                  : null;
+              final editing = showingFavorites && _editing;
+              final change = _prices.change((
+                item.appid,
+                item.marketHashName,
+                _currency!,
+                _client.api.steamLanguage,
+              ));
               return Card(
                 key: ValueKey(
                   'market-result-${item.appid}-${item.marketHashName}',
@@ -429,15 +550,29 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
                 margin: EdgeInsets.only(bottom: context.r(8)),
                 child: ListTile(
                   contentPadding: context.rInsets(all: 12),
-                  leading: MarketThumbnail(item: item, size: context.r(48)),
+                  leading: editing
+                      ? _handle(l, index)
+                      : MarketThumbnail(item: item, size: context.r(48)),
                   title: Text(
-                    item.name,
+                    _label(item.name, info),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
                   subtitle: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (info?.group.isNotEmpty == true)
+                        Text(
+                          info!.group,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      if (info?.alias.isNotEmpty == true)
+                        Text(
+                          item.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       if (item.type.isNotEmpty)
                         Text(
                           item.type,
@@ -455,23 +590,40 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
                       ),
                       if (!showingFavorites)
                         Text(l.marketSearchListings(item.listingCount)),
+                      if (!showingFavorites &&
+                          _isTrend(_filter.sort) &&
+                          change != null)
+                        Text(
+                          '${change > 0 ? '+' : ''}${(change * 100).toStringAsFixed(2)}%',
+                        ),
                     ],
                   ),
-                  onTap: () => _showDetails(item),
-                  trailing: IconButton(
-                    key: ValueKey(
-                      'market-favorite-${item.appid}-${item.marketHashName}',
-                    ),
-                    tooltip: saved?.contains(item) == true
-                        ? l.marketFavoriteRemove
-                        : l.marketFavoriteAdd,
-                    onPressed: saved == null ? null : () => _saveFavorite(item),
-                    icon: Icon(
-                      saved?.contains(item) == true
-                          ? Icons.star_rounded
-                          : Icons.star_border_rounded,
-                    ),
-                  ),
+                  onTap: editing
+                      ? () => _edit(item.favoriteKey, item.name)
+                      : () => _showDetails(item),
+                  onLongPress: showingFavorites
+                      ? () => _edit(item.favoriteKey, item.name)
+                      : null,
+                  trailing: editing
+                      ? _editButton(l, item.favoriteKey, item.name)
+                      : IconButton(
+                          key: ValueKey(
+                            'market-favorite-${item.appid}-${item.marketHashName}',
+                          ),
+                          tooltip: saved?.contains(item) == true
+                              ? l.marketFavoriteRemove
+                              : l.marketFavoriteAdd,
+                          onPressed: saved == null
+                              ? null
+                              : () => _write(
+                                  _store.toggle(item, currency: _currency),
+                                ),
+                          icon: Icon(
+                            saved?.contains(item) == true
+                                ? Icons.star_rounded
+                                : Icons.star_border_rounded,
+                          ),
+                        ),
                 ),
               );
             },
@@ -533,11 +685,12 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
     child: Text(text, textAlign: TextAlign.center),
   );
 
-  Future<void> _saveFavorite(MarketSearchItem item) async {
+  MarketFavoritesNotifier get _store =>
+      ref.read(marketFavoritesProvider.notifier);
+
+  Future<void> _write(Future<void> operation) async {
     try {
-      await ref
-          .read(marketFavoritesProvider.notifier)
-          .toggle(item, currency: _currency);
+      await operation;
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -553,6 +706,7 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
 
   void _changeCurrency(int value) {
     _currency = value;
+    _filter = (min: null, max: null, sort: _filter.sort);
     final submitted = _submitted;
     if (submitted != null && _items.isNotEmpty) {
       _cancel();
@@ -569,22 +723,70 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
 
   Future<void> _saveCurrency(int value) async {
     setState(() => _changeCurrency(value));
-    try {
-      await ref.read(marketFavoritesProvider.notifier).setCurrency(value);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              AppLocalizations.of(context).marketFavoriteSaveFailed,
-            ),
-          ),
-        );
-      }
-    }
+    await _write(_store.setCurrency(value));
   }
 
-  Widget _form(AppLocalizations l) {
+  void _openSearch(SavedMarketSearch search) {
+    if (!widget.active || !_foreground) return;
+    final changed = search.currency != _currency;
+    setState(() {
+      _reset();
+      _favoritesMode = false;
+      _text.text = search.query;
+      _appid = search.appid;
+      _currency = search.currency;
+      _filter = search.filter;
+      if (_scroll.hasClients) _scroll.jumpTo(0);
+    });
+    if (changed) _write(_store.setCurrency(search.currency));
+    _submit();
+  }
+
+  Widget _rows(int count, List<Object>? keys, IndexedWidgetBuilder builder) {
+    if (keys == null) {
+      return SliverList.builder(itemCount: count, itemBuilder: builder);
+    }
+    return SliverReorderableList(
+      itemCount: count,
+      itemBuilder: builder,
+      onReorderItem: (from, to) {
+        if (from != to) _write(_store.reorder(keys, from, to));
+      },
+      proxyDecorator: (child, _, _) =>
+          Material(color: Colors.transparent, child: child),
+    );
+  }
+
+  Widget _handle(AppLocalizations l, int index) => ReorderableDragStartListener(
+    index: index,
+    child: Container(
+      width: 44,
+      height: 44,
+      color: Colors.transparent,
+      child: Icon(Icons.drag_indicator, semanticLabel: l.marketWatchReorder),
+    ),
+  );
+
+  Widget _editButton(AppLocalizations l, Object key, String title) =>
+      IconButton(
+        tooltip: l.marketWatchEdit,
+        onPressed: () => _edit(key, title),
+        icon: const Icon(Icons.edit_outlined),
+      );
+
+  Future<void> _edit(Object key, String title, {bool saving = false}) async {
+    final saved = ref.read(marketFavoritesProvider).asData?.value;
+    if (saved == null) return;
+    final info = await _favoriteDialog(context, title, saved.info[key], saving);
+    if (!mounted || info == null) return;
+    await _write(
+      saving
+          ? _store.saveSearch(key as SavedMarketSearch, info)
+          : _store.edit(key, info),
+    );
+  }
+
+  Widget _form(AppLocalizations l, MarketFavorites? saved, Set<String> groups) {
     final game = DropdownButtonFormField<int>(
       key: const ValueKey('market-search-game'),
       initialValue: _appid ?? 0,
@@ -592,13 +794,10 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
       decoration: InputDecoration(labelText: l.marketSearchGame),
       items: [
         DropdownMenuItem(value: 0, child: Text(l.marketSearchAllGames)),
-        for (final (id, name) in const [
-          (730, 'Counter-Strike 2'),
-          (570, 'Dota 2'),
-          (753, 'Steam'),
-          (440, 'Team Fortress 2'),
-        ])
-          DropdownMenuItem(value: id, child: Text(name)),
+        for (final game in _games.entries)
+          DropdownMenuItem(value: game.key, child: Text(game.value)),
+        if (_appid != null && !_games.containsKey(_appid))
+          DropdownMenuItem(value: _appid, child: Text('App $_appid')),
       ],
       onChanged: (value) => setState(() {
         _appid = value == 0 ? null : value;
@@ -639,6 +838,7 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
           onSelectionChanged: (value) => setState(() {
             _cancel();
             _favoritesMode = value.single;
+            _editing = false;
             if (_scroll.hasClients) _scroll.jumpTo(0);
           }),
         ),
@@ -665,7 +865,41 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
                         ),
                 ),
         ),
-        if (_favoritesMode != true) ...[
+        if (_favoritesMode == true) ...[
+          Wrap(
+            alignment: WrapAlignment.end,
+            children: [
+              MarketWatchlistImport(account: widget.account),
+              if (saved?.isNotEmpty == true)
+                TextButton.icon(
+                  key: const ValueKey('market-watch-edit'),
+                  icon: Icon(_editing ? Icons.done : Icons.edit_outlined),
+                  label: Text(_editing ? l.commonOk : l.marketWatchEdit),
+                  onPressed: () => setState(() => _editing = !_editing),
+                ),
+            ],
+          ),
+          if (groups.isNotEmpty)
+            DropdownButton<String>(
+              key: const ValueKey('market-watch-group-filter'),
+              value: _group,
+              hint: Text(l.marketWatchGroups),
+              isExpanded: true,
+              items: [
+                DropdownMenuItem(child: Text(l.marketWatchGroups)),
+                DropdownMenuItem(
+                  value: '',
+                  child: Text(l.marketWatchUngrouped),
+                ),
+                for (final group in groups)
+                  DropdownMenuItem(
+                    value: group,
+                    child: Text(group, overflow: TextOverflow.ellipsis),
+                  ),
+              ],
+              onChanged: (value) => setState(() => _group = value),
+            ),
+        ] else ...[
           const SizedBox(height: 12),
           TextField(
             key: const ValueKey('market-search-query'),
@@ -679,18 +913,72 @@ class _MarketSearchTabState extends ConsumerState<MarketSearchTab>
             onSubmitted: (_) => _submit(),
           ),
           const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.icon(
-              key: const ValueKey('market-search-submit'),
-              onPressed:
-                  widget.active && !_loading && _text.text.trim().isNotEmpty
-                  ? _submit
-                  : null,
-              icon: const Icon(Icons.search),
-              label: Text(l.marketSearchButton),
-            ),
+          Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            children: [
+              IconButton(
+                key: const ValueKey('market-watch-filter'),
+                tooltip: l.marketWatchFilters,
+                icon: const Icon(Icons.tune),
+                isSelected: _filter != defaultMarketFilter,
+                onPressed: () async {
+                  final currency = _currency!;
+                  final result = await _filterDialog(
+                    context,
+                    _filter,
+                    currency,
+                  );
+                  if (mounted && result != null && currency == _currency) {
+                    setState(() => _filter = result);
+                  }
+                },
+              ),
+              IconButton(
+                key: const ValueKey('market-watch-save'),
+                tooltip: l.marketWatchSave,
+                icon: const Icon(Icons.bookmark_add_outlined),
+                onPressed: saved == null || _text.text.trim().isEmpty
+                    ? null
+                    : () {
+                        final query = _text.text.trim();
+                        _edit(
+                          (
+                            query: query,
+                            appid: _appid,
+                            currency: _currency!,
+                            filter: _filter,
+                          ),
+                          query,
+                          saving: true,
+                        );
+                      },
+              ),
+              FilledButton.icon(
+                key: const ValueKey('market-search-submit'),
+                onPressed:
+                    widget.active && !_loading && _text.text.trim().isNotEmpty
+                    ? _submit
+                    : null,
+                icon: const Icon(Icons.search),
+                label: Text(l.marketSearchButton),
+              ),
+            ],
           ),
+          if (_filter != defaultMarketFilter)
+            InputChip(
+              label: Text(
+                _summary(l, _filter),
+                overflow: TextOverflow.ellipsis,
+              ),
+              onDeleted: () => setState(() => _filter = defaultMarketFilter),
+            ),
+          if (_isTrend(_filter.sort))
+            Text(
+              l.marketWatchTrendNote,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
         ],
       ],
     );
@@ -945,18 +1233,20 @@ class _DetailLifetime {
 class _MarketItemDetails extends ConsumerStatefulWidget {
   const _MarketItemDetails({
     required this.item,
+    required this.account,
     required this.currency,
     required this.client,
     required this.lifetime,
-    required this.cache,
+    required this.prices,
     this.initialPrice,
     this.showListingCount = true,
   });
   final MarketSearchItem item;
+  final SteamGuardAccount account;
   final int currency;
   final MarketClient client;
   final _DetailLifetime lifetime;
-  final ItemMarketPriceCache cache;
+  final MarketSearchPrices prices;
   final MarketPrice? initialPrice;
   final bool showListingCount;
 
@@ -1002,20 +1292,26 @@ class _MarketItemDetailsState extends ConsumerState<_MarketItemDetails> {
     });
     try {
       if (invalidateCache) {
-        widget.cache.invalidate(
+        widget.prices.cache.invalidate(
           widget.item.appid,
           widget.item.marketHashName,
           widget.currency,
         );
       }
       final price = await scope.run(
-        () => widget.cache.lookup(
+        () => widget.prices.cache.lookup(
           widget.item.appid,
           widget.item.marketHashName,
           widget.currency,
         ),
       );
       if (mounted && widget.lifetime.valid) {
+        widget.prices.record((
+          widget.item.appid,
+          widget.item.marketHashName,
+          widget.currency,
+          widget.client.api.steamLanguage,
+        ), price);
         setState(() {
           _price = price;
           _checked = true;
@@ -1105,6 +1401,11 @@ class _MarketItemDetailsState extends ConsumerState<_MarketItemDetails> {
                 label: Text(l.marketSearchRefreshPrice),
               ),
               Text(l.marketSearchPriceNote, style: TextStyle(color: t.muted)),
+              MarketDetailExtras(
+                item: widget.item,
+                currency: widget.currency,
+                account: widget.account,
+              ),
             ],
           ),
         ),

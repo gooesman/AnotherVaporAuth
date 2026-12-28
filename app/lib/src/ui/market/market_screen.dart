@@ -7,6 +7,9 @@ import '../../../l10n/app_localizations.dart';
 import '../../app/providers.dart';
 import '../../app/responsive.dart';
 import '../../app/theme.dart';
+import '../../app/steam_notifications_provider.dart';
+import '../../core/models/confirmation.dart';
+import '../../core/protocol/community_session.dart';
 import '../../core/models/steam_guard_account.dart';
 import '../../core/inventory_filter.dart';
 import '../../core/models/steam_item.dart';
@@ -20,6 +23,8 @@ import '../widgets/inventory_item_icon.dart';
 import '../widgets/inventory_filter_bar.dart';
 import '../widgets/inventory_cooldown_info.dart';
 import 'item_market_actions.dart';
+import 'listing_price_dialog.dart';
+import 'market_orders.dart';
 import 'market_search_tab.dart';
 import 'sell_sheet.dart';
 import '../error_text.dart';
@@ -36,8 +41,7 @@ class MarketScreen extends ConsumerStatefulWidget {
     this.initialTab = 0,
     this.initialAppId,
     this.initialContextId,
-  })
-    : assert(initialTab >= 0 && initialTab < 3);
+  }) : assert(initialTab >= 0 && initialTab < 3);
 
   @override
   ConsumerState<MarketScreen> createState() => _MarketScreenState();
@@ -338,6 +342,7 @@ class _MarketScreenState extends ConsumerState<MarketScreen>
       appBar: AppBar(
         title: Text(widget.account.accountName ?? l.actionMarket),
         actions: [
+          if (_activeTab == 1) MarketOrdersMenu(account: widget.account),
           // Visible refresh so desktop/mouse users aren't stuck without
           // pull-to-refresh.
           IconButton(
@@ -845,6 +850,7 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
   MarketListingState? _filter;
   final _busyListings = <String>{};
   int? _batchProcessed;
+  final _pendingPrices = <String, ({int amount, bool mobile})>{};
 
   @override
   bool get wantKeepAlive => true;
@@ -877,7 +883,15 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
     if (outcome != AutoLoginOutcome.ok) {
       throw CommunityAuthException(401, '/market/mylistings/');
     }
-    return client.myListings(widget.account);
+    final listings = await client.myListings(widget.account);
+    if (mounted && _pendingPrices.isNotEmpty) {
+      final remaining = {for (final row in listings) row.listingId: row};
+      _pendingPrices.removeWhere((id, pending) {
+        final row = remaining[id];
+        return row == null || row.originalUnitPrice == pending.amount;
+      });
+    }
+    return listings;
   }
 
   Future<void> _refresh() async {
@@ -947,57 +961,9 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
     final account = widget.account;
     final source = _future;
     final l = AppLocalizations.of(context);
-    final currencyId = listing.listingCurrencyId!;
-    final currency = currencyId >= 2000 ? currencyId - 2000 : currencyId;
-    final current = listing.originalUnitPrice!;
-    int? amount = current;
     final price = await showDialog<int>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, update) => AlertDialog(
-          scrollable: true,
-          title: Text(l.marketReprice),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(listing.name),
-              const SizedBox(height: 12),
-              TextFormField(
-                autofocus: true,
-                initialValue: (current / 100).toStringAsFixed(2),
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: InputDecoration(
-                  labelText: l.marketReceivePerUnit,
-                  suffixText: steamCurrencyCode(currency),
-                  errorText: amount == null ? l.marketInvalidPrice : null,
-                ),
-                onChanged: (text) =>
-                    update(() => amount = parsePriceToMinor(text)),
-              ),
-              if (amount != null && amount! < current)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(l.marketRepriceDecrease),
-                ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text(l.commonCancel),
-            ),
-            FilledButton(
-              onPressed: amount == null || amount == current
-                  ? null
-                  : () => Navigator.pop(context, amount),
-              child: Text(l.marketReprice),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => ListingPriceDialog(account: account, listing: listing),
     );
     if (price == null ||
         !mounted ||
@@ -1014,6 +980,13 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
       final result = await ref
           .read(marketClientProvider)
           .reprice(account, listing, price);
+      if (result == ListingPriceResult.confirmMobile ||
+          result == ListingPriceResult.confirmEmail) {
+        _pendingPrices[listing.listingId] = (
+          amount: price,
+          mobile: result == ListingPriceResult.confirmMobile,
+        );
+      }
       message = switch (result) {
         ListingPriceResult.updated => l.marketRepriced,
         ListingPriceResult.confirmMobile => l.marketRepriceMobile,
@@ -1025,6 +998,84 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
       if (e is CommunityAuthException) message = l.sessionExpired;
     } finally {
       if (mounted) setState(() => _busyListings.remove(listing.listingId));
+    }
+    if (!mounted || widget.account != account) return;
+    _loadedReload = null;
+    if (widget.active) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
+      _refresh();
+    }
+  }
+
+  Future<void> _pendingAction(
+    MarketListing listing, {
+    required bool discard,
+  }) async {
+    final id = listing.listingId;
+    final account = widget.account;
+    final source = _future;
+    final pending = _pendingPrices[id];
+    final l = AppLocalizations.of(context);
+    bool current() =>
+        mounted &&
+        widget.active &&
+        widget.account == account &&
+        _future == source &&
+        _batchProcessed == null;
+    if (!current() || _busyListings.contains(id)) return;
+    setState(() => _busyListings.add(id));
+    var message = l.marketRepriceUnconfirmed;
+    try {
+      if (discard) {
+        if (await _confirmCancel(
+                  l.marketDiscardChange,
+                  '${listing.name}\n\n${l.marketDiscardHint}',
+                ) !=
+                true ||
+            !current()) {
+          return;
+        }
+        final ok = await ref
+            .read(marketClientProvider)
+            .api
+            .discardPriceChange(id, communityCookies(account));
+        if (ok) {
+          _pendingPrices.remove(id);
+          message = l.marketDiscarded;
+        }
+      } else if (pending != null && pending.mobile) {
+        final client = ref.read(confirmationsClientProvider);
+        final confirmations = await client.fetch(account);
+        if (!current() || !context.mounted) return;
+        final match = priceConfirmation(confirmations, id);
+        if (match == null) {
+          message = l.marketRepriceMobile;
+        } else {
+          final detail = [
+            listing.name,
+            '${l.marketReceivePerUnit} · ${formatSteamMoney(pending.amount, listing.originalCurrency!)}',
+            match.headline,
+            ...match.summary,
+          ].join('\n');
+          if (await _confirmCancel(l.marketRepricePending, detail) != true ||
+              !current()) {
+            return;
+          }
+          if (await client.respond(account, match, true)) {
+            _pendingPrices.remove(id);
+            message = l.marketRepriced;
+          }
+        }
+      }
+      if (mounted) {
+        ref.read(steamNotificationCountsProvider.notifier).invalidate(account);
+      }
+    } catch (error) {
+      if (error is CommunityAuthException) message = l.sessionExpired;
+    } finally {
+      if (mounted) setState(() => _busyListings.remove(id));
     }
     if (!mounted || widget.account != account) return;
     _loadedReload = null;
@@ -1225,6 +1276,12 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
                       Divider(color: t.line, height: context.r(1)),
                   itemBuilder: (context, i) {
                     final lst = visible[i];
+                    final pending = _pendingPrices[lst.listingId];
+                    final changing =
+                        lst.hasPendingPriceChange || pending != null;
+                    final busy =
+                        processed != null ||
+                        _busyListings.contains(lst.listingId);
                     return ListTile(
                       leading: lst.iconUrl.isEmpty
                           ? null
@@ -1245,6 +1302,15 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
                           marketListingStateLabel(l, lst.state),
                           if (lst.priceAvailable && lst.currency != null)
                             '${l.marketBuyerPays}: ${formatSteamMoney(lst.buyerPrice, lst.currency!)}',
+                          if (lst.originalUnitPrice != null &&
+                              lst.originalCurrency != null)
+                            '${l.marketReceivePerUnit}: ${formatSteamMoney(lst.originalUnitPrice!, lst.originalCurrency!)}',
+                          if (changing) l.marketRepricePending,
+                          if (pending != null && lst.originalCurrency != null)
+                            formatSteamMoney(
+                              pending.amount,
+                              lst.originalCurrency!,
+                            ),
                           if (lst.state == MarketListingState.onHold &&
                               lst.holdUntil != null)
                             l.marketHoldUntil(
@@ -1262,7 +1328,27 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (lst.canReprice)
+                          if (pending?.mobile == true &&
+                              lst.originalCurrency != null)
+                            IconButton(
+                              tooltip: l.marketRepricePending,
+                              icon: Icon(
+                                Icons.check_circle_outline,
+                                color: t.good,
+                              ),
+                              onPressed: busy
+                                  ? null
+                                  : () => _pendingAction(lst, discard: false),
+                            ),
+                          if (changing)
+                            IconButton(
+                              tooltip: l.marketDiscardChange,
+                              icon: const Icon(Icons.undo),
+                              onPressed: busy
+                                  ? null
+                                  : () => _pendingAction(lst, discard: true),
+                            ),
+                          if (lst.canReprice && !changing)
                             IconButton(
                               tooltip: l.marketReprice,
                               icon: const Icon(Icons.edit_outlined),
@@ -1293,6 +1379,32 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
       },
     );
   }
+}
+
+/// Never approve a trade, a new sale, or an ambiguous pair of changes.
+Confirmation? priceConfirmation(
+  Iterable<Confirmation> entries,
+  String listingId,
+) {
+  final matches = entries
+      .where(
+        (entry) =>
+            entry.type == ConfirmationType.marketPriceChange &&
+            entry.creatorId == listingId,
+      )
+      .toList();
+  if (matches.length != 1 || !RegExp(r'^[1-9]\d*$').hasMatch(listingId)) {
+    return null;
+  }
+  final match = matches.single;
+  if (match.id.isEmpty ||
+      match.nonce.isEmpty ||
+      match.summary.isEmpty ||
+      match.id == 'null' ||
+      match.nonce == 'null') {
+    return null;
+  }
+  return match;
 }
 
 String marketListingStateLabel(AppLocalizations l, MarketListingState state) =>

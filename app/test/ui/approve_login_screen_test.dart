@@ -12,10 +12,14 @@ import 'package:ava/src/services/screen_qr_capture.dart';
 import 'package:ava/src/services/steam_api_client.dart';
 import 'package:ava/src/services/storage_provider.dart';
 import 'package:ava/src/ui/approve_login_screen.dart';
+// Use the file_selector plugin's platform interface to return synthetic paths.
+// ignore: depend_on_referenced_packages
+import 'package:file_selector_platform_interface/file_selector_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 const _qr = 'https://s.team/q/1/123456';
 const _steamId = 76561198000000001;
@@ -85,6 +89,55 @@ class _Capture extends ScreenQrCapture {
     if (error != null) throw error!;
     return pending ?? Future.value(code);
   }
+}
+
+class _Gallery extends FileSelectorPlatform {
+  XFile? selection;
+
+  @override
+  Future<XFile?> openFile({
+    List<XTypeGroup>? acceptedTypeGroups,
+    String? initialDirectory,
+    String? confirmButtonText,
+  }) async {
+    expect(acceptedTypeGroups?.single.mimeTypes, ['image/*']);
+    expect(acceptedTypeGroups?.single.uniformTypeIdentifiers, ['public.image']);
+    return selection;
+  }
+}
+
+class _Scanner extends MobileScannerPlatform {
+  late final result = Completer<BarcodeCapture?>();
+  final paths = <String>[];
+  @override
+  Future<BarcodeCapture?> analyzeImage(
+    String path, {
+    List<BarcodeFormat> formats = const [],
+  }) {
+    expect(formats, [BarcodeFormat.qrCode]);
+    paths.add(path);
+    return result.future;
+  }
+
+  @override
+  Stream<BarcodeCapture?> get barcodesStream => const Stream.empty();
+  @override
+  Stream<TorchState> get torchStateStream => const Stream.empty();
+  @override
+  Stream<double> get zoomScaleStateStream => const Stream.empty();
+  @override
+  Future<MobileScannerViewAttributes> start(StartOptions startOptions) async =>
+      const MobileScannerViewAttributes(
+        cameraDirection: CameraFacing.back,
+        currentTorchMode: TorchState.off,
+        size: Size(320, 240),
+      );
+  @override
+  Widget buildCameraView() => const SizedBox.shrink();
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> dispose() async {}
 }
 
 class _Api extends SteamApiClient {
@@ -197,6 +250,97 @@ Future<void> _confirm(WidgetTester tester) async {
 }
 
 void main() {
+  group('mobile QR images', () {
+    late _Gallery gallery;
+    late _Scanner scanner;
+
+    setUp(() {
+      final oldGallery = FileSelectorPlatform.instance;
+      final oldScanner = MobileScannerPlatform.instance;
+      addTearDown(() {
+        FileSelectorPlatform.instance = oldGallery;
+        MobileScannerPlatform.instance = oldScanner;
+      });
+      FileSelectorPlatform.instance = gallery = _Gallery();
+      MobileScannerPlatform.instance = scanner = _Scanner();
+    });
+
+    Future<_Harness> openScanner(WidgetTester tester) async {
+      final harness = await _show(tester, capture: _Capture(supported: false));
+      await tester.tap(find.byIcon(Icons.qr_code_scanner));
+      await tester.pumpAndSettle();
+      return harness;
+    }
+
+    testWidgets('selected image takes precedence and requires confirmation', (
+      tester,
+    ) async {
+      final harness = await openScanner(tester);
+      gallery.selection = XFile('synthetic.png');
+      await tester.tap(find.byIcon(Icons.photo_library));
+      await tester.pump();
+      expect(scanner.paths, ['synthetic.png']);
+      expect(
+        tester
+            .widget<FloatingActionButton>(find.byType(FloatingActionButton))
+            .onPressed,
+        isNull,
+      );
+      tester.widget<MobileScanner>(find.byType(MobileScanner)).onDetect!(
+        const BarcodeCapture(
+          barcodes: [Barcode(rawValue: 'https://s.team/q/1/999')],
+        ),
+      );
+      scanner.result.complete(
+        const BarcodeCapture(barcodes: [Barcode(rawValue: _qr)]),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(harness.api.calls, ['GetAuthSessionInfo']);
+      expect(find.text('IP: 192.0.2.10'), findsOneWidget);
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pump();
+      await _confirm(tester);
+      final request = ProtoReader(harness.api.approvals.single).parse();
+      expect(request[2]?.varint, 123456);
+      expect(request[6]?.varint, 0);
+    });
+
+    testWidgets('cancelled or unreadable image keeps the scanner open', (
+      tester,
+    ) async {
+      final harness = await openScanner(tester);
+      await tester.tap(find.byIcon(Icons.photo_library));
+      await tester.pumpAndSettle();
+      expect(scanner.paths, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+      gallery.selection = XFile('empty.png');
+      scanner.result.complete(null);
+      await tester.tap(find.byIcon(Icons.photo_library));
+      await tester.pumpAndSettle();
+      final l = AppLocalizations.of(tester.element(find.byType(MobileScanner)));
+      expect(find.text(l.approveNoQrInImage), findsOneWidget);
+      expect(harness.api.calls, isEmpty);
+    });
+
+    testWidgets('a non-Steam image never reaches the API', (tester) async {
+      final harness = await openScanner(tester);
+      gallery.selection = XFile('unsafe.png');
+      scanner.result.complete(
+        const BarcodeCapture(
+          barcodes: [Barcode(rawValue: 'https://example.com/q/1/123')],
+        ),
+      );
+      await tester.tap(find.byIcon(Icons.photo_library));
+      await tester.pumpAndSettle();
+      final l = AppLocalizations.of(
+        tester.element(find.byType(ApproveLoginScreen)),
+      );
+      expect(find.text(l.approveBadCode), findsOneWidget);
+      expect(harness.api.calls, isEmpty);
+    });
+  });
+
   testWidgets(
     'screen capture errors retain safe stage details without approving',
     (tester) async {
@@ -303,6 +447,7 @@ void main() {
       final request = ProtoReader(harness.api.approvals.single).parse();
       expect(request[3]?.asFixed64, _steamId);
       expect(request[5]?.asBool, true);
+      expect(request[6]?.varint, 1);
       expect(
         tester.widget<FilledButton>(find.byKey(_captureKey)).onPressed,
         isNull,
@@ -429,11 +574,13 @@ void main() {
     (tester) async {
       final harness = await _show(tester, capture: _Capture(supported: false));
       expect(find.byKey(_captureKey), findsNothing);
+      expect(find.byIcon(Icons.qr_code_scanner), findsNothing);
       expect(find.byType(TextField), findsOneWidget);
       expect(tester.widget<TextField>(find.byType(TextField)).enabled, true);
       expect(harness.api.calls, isEmpty);
       expect(harness.capture.calls, 0);
     },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
   testWidgets(

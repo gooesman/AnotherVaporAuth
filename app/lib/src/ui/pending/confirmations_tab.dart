@@ -330,6 +330,8 @@ class _ConfCardState extends State<_ConfCard>
         return l.confTypeTrade;
       case ConfirmationType.marketListing:
         return l.confTypeMarket;
+      case ConfirmationType.marketPriceChange:
+        return l.marketReprice;
       case ConfirmationType.familyJoin:
         return l.confTypeFamilyJoin;
       case ConfirmationType.apiKey:

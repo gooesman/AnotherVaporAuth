@@ -5,6 +5,7 @@ import 'package:ava/src/app/providers.dart';
 import 'package:ava/src/app/screen_corners.dart';
 import 'package:ava/src/app/theme.dart';
 import 'package:ava/src/core/models/session_data.dart';
+import 'package:ava/src/core/market_fees.dart';
 import 'package:ava/src/core/models/steam_guard_account.dart';
 import 'package:ava/src/core/models/steam_item.dart';
 import 'package:ava/src/core/protocol/inventory_client.dart';
@@ -78,6 +79,8 @@ class _Inventory extends InventoryClient {
   final List<InventoryGame> games;
   final Future<InventoryOverview>? pendingOverview;
   int overviewCalls = 0;
+  @override
+  Future<WalletInfo> wallet(SteamGuardAccount account) async => walletInfo;
   final selectedContexts = <String>[];
   final selectedInventories = <(int, String)>[];
 
@@ -114,6 +117,12 @@ class _Inventory extends InventoryClient {
 
 class _Market extends MarketClient {
   _Market() : super(SteamApiClient());
+  @override
+  Future<MarketFees> feeStructure(
+    SteamGuardAccount account,
+    int appid,
+    WalletInfo wallet,
+  ) async => MarketFees(wallet);
   int get cancellations => cancelledIds.length;
   int listingsCalls = 0;
   final priceQueries = <(int, String, int)>[];
@@ -1073,6 +1082,38 @@ void main() {
       },
     );
   }
+
+  testWidgets('buyer input computes the exact original seller amount', (
+    tester,
+  ) async {
+    final (market, _, l) = await _show(
+      tester,
+      wallet: const WalletInfo(
+        currency: 23,
+        steamFeePct: .05,
+        publisherFeePct: .10,
+        marketMinimum: 1,
+        currencyIncrement: 1,
+      ),
+    );
+    await tester.tap(find.byTooltip(l.marketReprice));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    expect(fields, findsNWidgets(2));
+    await tester.enterText(fields.last, '2.30');
+    await tester.pump();
+    expect(find.text('2.00'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, l.marketReprice));
+    await tester.pumpAndSettle();
+    expect(market.priceChanges, [('1', 200)]);
+    expect(find.byTooltip(l.marketDiscardChange), findsOneWidget);
+    await tester.tap(find.byTooltip(l.marketDiscardChange));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l.commonCancel));
+    await tester.pumpAndSettle();
+    expect(market.cancelledIds, isEmpty);
+    expect(find.byTooltip(l.marketDiscardChange), findsOneWidget);
+  });
 
   testWidgets(
     'only a live listing offers repricing and confirmation stays pending',

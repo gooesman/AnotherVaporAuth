@@ -208,6 +208,144 @@ class _FavoritesStore extends MarketFavoritesStore {
 
 void main() {
   testWidgets(
+    'saving a filtered search is offline and opening it restores all conditions',
+    (tester) async {
+      final h = _Harness(tester, _Market());
+      await h.show();
+      Future<void> click(Finder target) async {
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      Finder field(String name) => find.byKey(ValueKey('market-watch-$name'));
+      await click(find.byKey(const ValueKey('market-search-game')));
+      await click(find.text('Dota 2').last);
+      await tester.enterText(
+        find.byKey(const ValueKey('market-search-query')),
+        ' redline ',
+      );
+      await tester.pump();
+      await click(field('filter'));
+      await click(field('sort'));
+      await click(find.text(h.l.marketWatchPriceAsc).last);
+      await tester.enterText(field('min'), '2,00');
+      await tester.enterText(field('max'), '1');
+      await click(find.text(h.l.commonOk));
+      expect(find.text(h.l.marketWatchRangeError), findsOneWidget);
+      await tester.enterText(field('max'), '3');
+      await click(find.text(h.l.commonOk));
+      await click(field('save'));
+      await tester.enterText(field('alias'), 'Budget buys');
+      await tester.enterText(field('group'), 'Friday');
+      await click(find.text(h.l.commonOk));
+      final search = h.favorites.value.searches.single;
+      expect(search.query, 'redline');
+      expect(search.filter, (
+        min: 200,
+        max: 300,
+        sort: MarketSearchSort.priceAsc,
+      ));
+      expect(h.favorites.value.info[search]?.group, 'Friday');
+      expect(h.market.requests, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      h.initialCurrency = 23;
+      await h.show();
+      expect(h.market.requests, isEmpty);
+      await click(find.text('Budget buys'));
+      expect(h.market.requests.single, (
+        query: 'redline',
+        appid: 570,
+        currency: 1,
+        start: 0,
+      ));
+      expect(find.text('Dota 2'), findsOneWidget);
+      expect(find.text(h.l.marketSearchNoResults), findsOneWidget);
+      expect(h.market.prices, [(730, 'redline', 1)]);
+    },
+  );
+
+  testWidgets(
+    'favorite edits retain the Steam name, support drag and group selection',
+    (tester) async {
+      final h = _Harness(tester, _Market());
+      h.favorites.value = MarketFavorites(
+        items: [_item('First'), _item('Second')],
+      );
+      await h.show();
+      await tester.tap(find.byKey(const ValueKey('market-watch-edit')));
+      await tester.pumpAndSettle();
+      final handles = find.byType(ReorderableDragStartListener);
+      expect(handles, findsNWidgets(2));
+      await tester.timedDrag(
+        handles.first,
+        tester.getCenter(handles.last) - tester.getCenter(handles.first),
+        const Duration(milliseconds: 350),
+      );
+      await tester.pumpAndSettle();
+      expect(h.favorites.value.items.first.name, 'Second');
+      await tester.tap(find.text('Second'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('market-watch-alias')),
+        'Main',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('market-watch-group')),
+        'Rifles',
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text(h.l.commonOk),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Main'), findsOneWidget);
+      expect(find.text('Second'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('market-watch-group-filter')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(h.l.marketWatchUngrouped).last);
+      await tester.pumpAndSettle();
+      expect(find.text('First'), findsOneWidget);
+      expect(find.text('Second'), findsNothing);
+      expect(h.market.requests, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'resume restarts the interrupted next page without repeating the first',
+    (tester) async {
+      final pending = Completer<MarketSearchPage>();
+      final h = _Harness(
+        tester,
+        _Market()
+          ..onSearch = (r) => r.start == 0
+              ? Future.value(_page('first', total: 40))
+              : pending.future,
+      );
+      await h.show();
+      await h.submit('paged');
+      final more = find.byKey(const ValueKey('market-search-more'));
+      await tester.ensureVisible(more);
+      await tester.tap(more);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pumpAndSettle();
+      expect(h.market.tokens.last!.isCancelled, isTrue);
+      h.market.onSearch = (_) async => _page('next', start: 20, total: 40);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      pending.complete(_page('late', start: 20, total: 40));
+      await tester.pumpAndSettle();
+      expect(h.market.requests.map((r) => r.start), [0, 20, 20]);
+      expect(find.text('first'), findsOneWidget);
+      expect(find.text('next'), findsOneWidget);
+      expect(find.text('late'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'remote favorites replace visible identities and cancel their old quote',
     (tester) async {
       final oldPrice = Completer<MarketPrice?>();
@@ -517,7 +655,7 @@ void main() {
   });
 
   testWidgets(
-    'backgrounding cancels pending requests and resume makes no request',
+    'foreground resumes only the interrupted search once and ignores late results',
     (tester) async {
       final pending = Completer<MarketSearchPage>();
       final market = _Market()..onSearch = (_) => pending.future;
@@ -527,9 +665,14 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pumpAndSettle();
       expect(market.tokens.single!.isCancelled, isTrue);
+      market.onSearch = (_) async => _page('resumed result');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
-      expect(market.requests, hasLength(1));
+      expect(market.requests, hasLength(2));
+      expect(market.requests.last, market.requests.first);
+      expect(find.text('resumed result'), findsOneWidget);
       pending.complete(_page('hidden result'));
       await tester.pumpAndSettle();
       expect(find.text('hidden result'), findsNothing);

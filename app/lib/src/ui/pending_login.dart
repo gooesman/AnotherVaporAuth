@@ -9,6 +9,7 @@ import '../services/auto_login.dart';
 import '../services/debug_log.dart';
 import '../services/session_manager.dart';
 import 'error_text.dart';
+import 'widgets/login_approval_dialog.dart';
 
 /// Polls [account]'s pending login sessions (GetAuthSessionsForAccount) and, for
 /// each, shows an approve/deny dialog like the official app — no push needed.
@@ -85,35 +86,28 @@ Future<void> checkPendingLogins(
     if (!context.mounted) return;
     final info = await client.sessionInfo(account, id);
     if (info == null || !context.mounted) continue;
-    final approve = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l.loginRequestTitle),
-        content: Text(
+    final decision = await showLoginApprovalDialog(
+      context,
+      title: l.loginRequestTitle,
+      details: [
+        Text(
           l.loginRequestBody(
             info.deviceName.isEmpty ? 'Steam' : info.deviceName,
             info.location.isEmpty ? info.ip : info.location,
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l.loginRequestDeny),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l.loginRequestApprove),
-          ),
-        ],
-      ),
+      ],
+      rejectLabel: l.loginRequestDeny,
+      approveLabel: l.loginRequestApprove,
     );
-    if (approve == null) continue; // dismissed — leave it pending
+    if (decision == null) continue; // dismissed — leave it pending
     final ok = await client.respondToSession(
       account,
       version: info.version,
       clientId: id,
-      approve: approve,
+      approve: decision.approve,
+      rememberPassword: decision.rememberPassword,
     );
-    if (ok) toast(approve ? l.loginApproved : l.loginDenied);
+    if (ok) toast(decision.approve ? l.loginApproved : l.loginDenied);
   }
 }

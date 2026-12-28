@@ -1,14 +1,17 @@
 import 'package:ava/src/core/models/confirmation.dart';
 import 'package:ava/src/core/protocol/confirmations_client.dart';
+import 'package:ava/src/core/protocol/market_client.dart';
 import 'package:ava/src/ui/market/sell_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Confirmation _conf(
   String creatorId, {
   ConfirmationType type = ConfirmationType.marketListing,
+  String? id,
+  String? nonce,
 }) => Confirmation(
-  id: 'id-$creatorId',
-  nonce: 'nonce-$creatorId',
+  id: id ?? '1$creatorId',
+  nonce: nonce ?? '2$creatorId',
   type: type,
   typeName: 'type',
   creatorId: creatorId,
@@ -21,48 +24,108 @@ Confirmation _conf(
 void main() {
   group('newMarketConfirmations (audit #7 auto-confirm fix)', () {
     test('excludes confirmations that were already pending', () {
-      final preExisting = {'100'};
+      final preExisting = [_conf('100')];
       final latest = [_conf('100'), _conf('200')];
 
-      final result = newMarketConfirmations(preExisting, latest);
+      final result = newMarketConfirmations(preExisting, latest, [
+        '100',
+        '200',
+      ]);
 
       expect(result.map((c) => c.creatorId), ['200']);
     });
 
-    test('includes only newly-appeared confirmations', () {
-      final preExisting = <String>{};
+    test('excludes an unrelated concurrent listing with the same text', () {
       final latest = [_conf('1'), _conf('2'), _conf('3')];
 
-      final result = newMarketConfirmations(preExisting, latest);
+      final result = newMarketConfirmations([], latest, ['1', '3']);
 
-      expect(result.map((c) => c.creatorId).toSet(), {'1', '2', '3'});
+      expect(result.map((c) => c.creatorId).toSet(), {'1', '3'});
     });
 
     test('empty preExisting and empty latest is safe', () {
-      final result = newMarketConfirmations(<String>{}, const []);
+      final result = newMarketConfirmations([], [], []);
       expect(result, isEmpty);
     });
 
     test('all latest already pending yields empty result', () {
-      final preExisting = {'1', '2'};
+      final preExisting = [_conf('1'), _conf('2')];
       final latest = [_conf('1'), _conf('2')];
 
-      final result = newMarketConfirmations(preExisting, latest);
+      final result = newMarketConfirmations(preExisting, latest, ['1', '2']);
 
       expect(result, isEmpty);
     });
 
     test('non-marketListing confirmations are never included', () {
-      final preExisting = <String>{};
       final latest = [
         _conf('1', type: ConfirmationType.trade),
         _conf('2', type: ConfirmationType.other),
         _conf('3'),
       ];
 
-      final result = newMarketConfirmations(preExisting, latest);
+      final result = newMarketConfirmations([], latest, ['1', '2', '3']);
 
       expect(result.map((c) => c.creatorId), ['3']);
+    });
+
+    test('skips repeated sale IDs, creator IDs and confirmation IDs', () {
+      final latest = [
+        _conf('1'),
+        _conf('2'),
+        _conf('2', id: '99'),
+        _conf('3', id: '44'),
+        _conf('4', id: '44'),
+        _conf('5', id: '16'),
+      ];
+      expect(
+        newMarketConfirmations(
+          [_conf('6')],
+          latest,
+          ['1', '1', '2', '3', '4', '5'],
+        ),
+        isEmpty,
+      );
+    });
+
+    test('requires usable numeric IDs, a nonce and an explicit match', () {
+      final latest = [
+        _conf('1', nonce: 'null'),
+        _conf('2', id: '0'),
+        _conf('3'),
+        _conf('0'),
+      ];
+      expect(newMarketConfirmations([], latest, ['0', '1', '2']), isEmpty);
+      expect(newMarketConfirmations([], latest, []), isEmpty);
+    });
+
+    test('only successful explicit mobile sales authorize a listing ID', () {
+      const sale = {
+        'success': true,
+        'requires_confirmation': 1,
+        'needs_mobile_confirmation': true,
+        'listingid': '18446744073709551615',
+      };
+      expect(SellResult.fromJson(sale).mobileListingId, sale['listingid']);
+      for (final override in [
+        {'success': false},
+        {'requires_confirmation': false},
+        {'needs_mobile_confirmation': null},
+        {'needs_email_confirmation': 1},
+        for (final invalid in [
+          null,
+          '',
+          0,
+          -1,
+          3.1,
+          '01',
+          '18446744073709551616',
+        ])
+          {'listingid': invalid},
+      ]) {
+        final result = SellResult.fromJson({...sale, ...override});
+        expect(result.mobileListingId, isNull);
+      }
     });
   });
 
@@ -111,26 +174,28 @@ void main() {
       expect(parsePriceToMinor('0'), isNull);
     });
 
-    test('the input formatter passes the comma through', () {
-      expect(RegExp(r'[0-9.,]').hasMatch(','), isTrue);
+    test('invalid characters never turn into a different amount', () {
+      expect(parsePriceToMinor('-1,50'), isNull);
+      expect(parsePriceToMinor('1x5.50'), isNull);
     });
   });
 
   group('autoConfirmSucceeded (audit #15)', () {
     test('whole batch approved', () {
-      expect(autoConfirmSucceeded(const BatchResult(2, 0)), isTrue);
+      expect(autoConfirmSucceeded(const BatchResult(2, 0), 2), isTrue);
     });
 
     test('total failure', () {
-      expect(autoConfirmSucceeded(const BatchResult(0, 2)), isFalse);
+      expect(autoConfirmSucceeded(const BatchResult(0, 2), 2), isFalse);
     });
 
     test('partial success still needs a manual confirm', () {
-      expect(autoConfirmSucceeded(const BatchResult(1, 1)), isFalse);
+      expect(autoConfirmSucceeded(const BatchResult(1, 1), 2), isFalse);
+      expect(autoConfirmSucceeded(const BatchResult(1, 0), 2), isFalse);
     });
 
     test('empty batch claims nothing', () {
-      expect(autoConfirmSucceeded(const BatchResult(0, 0)), isFalse);
+      expect(autoConfirmSucceeded(const BatchResult(0, 0), 0), isFalse);
     });
   });
 }

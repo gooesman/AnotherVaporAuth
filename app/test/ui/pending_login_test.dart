@@ -17,6 +17,7 @@ class _Api extends SteamApiClient {
   _Api(this.responses);
   final List<Object> responses;
   final methods = <String>[];
+  final confirmations = <Map<int, ProtoField>>[];
 
   @override
   Future<ProtoReader> callProtobuf(
@@ -28,6 +29,9 @@ class _Api extends SteamApiClient {
     int version = 1,
   }) async {
     methods.add(method);
+    if (method == 'UpdateAuthSessionWithMobileConfirmation') {
+      confirmations.add(ProtoReader(request.toBytes()).parse());
+    }
     if (responses.isEmpty) throw StateError('Unexpected call $method');
     final response = responses.removeAt(0);
     if (response is ProtoReader) return response;
@@ -38,6 +42,7 @@ class _Api extends SteamApiClient {
 SteamGuardAccount _account() => SteamGuardAccount(
   accountName: 'synthetic-pending-account',
   password: 'synthetic-password',
+  sharedSecret: 'YQ==',
   session: SessionData(
     steamId: 76561198000000001,
     accessToken: 'old-access',
@@ -48,6 +53,8 @@ SteamGuardAccount _account() => SteamGuardAccount(
 ProtoReader _refreshed() =>
     ProtoReader((ProtoWriter()..writeString(1, 'new-access')).toBytes());
 ProtoReader _empty() => ProtoReader(Uint8List(0));
+ProtoReader _sessionInfo() =>
+    ProtoReader((ProtoWriter()..writeVarint(8, 1)).toBytes());
 SteamApiException _unauthorized() =>
     SteamApiException(2, 'HTTP 401', 'pending', httpStatus: 401);
 
@@ -90,6 +97,53 @@ Future<AppLocalizations> _check(
 }
 
 void main() {
+  testWidgets('remember password resets for each pending sign-in', (
+    tester,
+  ) async {
+    final ids = ProtoWriter()
+      ..writeUint64(1, 100)
+      ..writeUint64(1, 200);
+    final api = _Api([
+      ProtoReader(ids.toBytes()),
+      _sessionInfo(),
+      _empty(),
+      _sessionInfo(),
+      _empty(),
+    ]);
+    final l = await _check(tester, api);
+    final checkbox = find.byType(CheckboxListTile);
+    expect(tester.widget<CheckboxListTile>(checkbox).value, isTrue);
+    await tester.tap(find.text(l.approveRememberPassword));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l.loginRequestApprove));
+    await tester.pumpAndSettle();
+    expect(api.confirmations.single[2]?.varint, 100);
+    expect(api.confirmations.single[5]?.asBool, isTrue);
+    expect(api.confirmations.single[6]?.varint, 0);
+    expect(tester.widget<CheckboxListTile>(checkbox).value, isTrue);
+    await tester.tap(find.text(l.loginRequestDeny));
+    await tester.pumpAndSettle();
+    expect(api.confirmations.last[2]?.varint, 200);
+    expect(api.confirmations.last[5]?.asBool, isFalse);
+    expect(api.confirmations.last[6]?.varint, 1);
+  });
+
+  testWidgets('dismissing after toggling leaves the sign-in pending', (
+    tester,
+  ) async {
+    final api = _Api([
+      ProtoReader((ProtoWriter()..writeUint64(1, 100)).toBytes()),
+      _sessionInfo(),
+    ]);
+    final l = await _check(tester, api);
+    await tester.tap(find.text(l.approveRememberPassword));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(api.methods, ['GetAuthSessionsForAccount', 'GetAuthSessionInfo']);
+    expect(api.confirmations, isEmpty);
+  });
+
   testWidgets('network failure does not renew or suggest signing in', (
     tester,
   ) async {

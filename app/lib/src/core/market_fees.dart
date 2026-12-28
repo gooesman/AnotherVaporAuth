@@ -1,77 +1,128 @@
 import 'models/steam_item.dart';
 
-/// Steam Community Market fee math — a faithful port of Steam's own
-/// `GetTotalWithFees` / `GetItemPriceFromTotal` / `CalculateFee` /
-/// `ToValidMarketPrice` (economy_v2.js), verified live against 9 ground-truth
-/// samples. All amounts are in the wallet's minor units (e.g. cents).
-///
-/// The seller enters what they want to **receive**; Steam adds a Steam fee and a
-/// publisher (game) fee that the **buyer** pays on top. The `sellitem` request
-/// sends the seller-receive amount as `price`.
+/// Steam's market dialog calculates per-unit fees in wallet minor units.
+/// The wallet supplies rounding rules. Rates and caps come from the game's
+/// fee structure in that same currency, never from the USD equivalent cap.
 class MarketFees {
   final WalletInfo wallet;
-  const MarketFees(this.wallet);
+  final double? _steamRate;
+  final double? _publisherRate;
+  final int steamFeeCap;
+  final int publisherFeeCap;
 
-  double get _steamPct => wallet.steamFeePct;
-  double get _pubPct => wallet.publisherFeePct;
+  const MarketFees(
+    this.wallet, {
+    this._steamRate,
+    this._publisherRate,
+    this.steamFeeCap = 0,
+    this.publisherFeeCap = 0,
+  });
 
-  /// Clamp/round a price to a valid market value.
+  factory MarketFees.fromJson(WalletInfo wallet, Map<String, dynamic> json) {
+    if (!wallet.hasMarketRounding ||
+        !const [true, 1, '1'].contains(json['success'])) {
+      throw const FormatException('Steam fee structure unavailable.');
+    }
+
+    ({double rate, int cap}) readFee(String key) {
+      final data = json[key];
+      if (data is Map && '${data['ecurrency']}' == '${wallet.currency}') {
+        final rate = double.tryParse('${data['fee_rate']}');
+        final cap = int.tryParse('${data['fee_cap']}', radix: 10);
+        if (rate != null && rate >= 0 && rate <= 1 && cap != null && cap >= 0) {
+          return (rate: rate, cap: cap);
+        }
+      }
+      throw const FormatException('Invalid or mismatched Steam fee data.');
+    }
+
+    final steam = readFee('steam_fee');
+    final publisher = readFee('publisher_fee');
+    return MarketFees(
+      wallet,
+      steamRate: steam.rate,
+      steamFeeCap: steam.cap,
+      publisherRate: publisher.rate,
+      publisherFeeCap: publisher.cap,
+    );
+  }
+
+  /// Steam rounds the seller price UP to an increment, but rounds each
+  /// truncated fee to the NEAREST increment before applying its own cap.
   int toValidMarketPrice(int price) {
-    final floor = wallet.marketMinimum;
-    final inc = wallet.currencyIncrement;
-    if (price <= floor) return floor;
-    if (price <= inc) return inc;
-    if (inc > 1) return ((price / inc).round()) * inc;
-    return price;
+    if (price <= wallet.marketMinimum) return wallet.marketMinimum;
+    final step = wallet.currencyIncrement;
+    return ((price + step - 1) ~/ step) * step;
   }
 
-  int _fee(int baseAmount, double pct) =>
-      pct > 0 ? toValidMarketPrice((baseAmount * pct).floor()) : 0;
-
-  /// Total the buyer pays, given the seller receives [receive]. [publisherPct]
-  /// overrides the wallet default for games with a non-standard fee.
-  int buyerPays(int receive, {double? publisherPct}) {
-    final pub = publisherPct ?? _pubPct;
-    return toValidMarketPrice(receive) +
-        _fee(receive, pub) +
-        _fee(receive, _steamPct);
+  int _fee(int base, double rate, int cap) {
+    if (rate <= 1e-5) return 0;
+    final raw = (base * rate).truncate();
+    final step = wallet.currencyIncrement;
+    final fee = raw <= wallet.marketMinimum
+        ? wallet.marketMinimum
+        : raw <= step
+        ? step
+        : (raw / step).round() * step;
+    return cap > 0 && fee >= cap ? cap : fee;
   }
 
-  /// Inverse: what the seller receives if the buyer pays [total]. Mirrors
-  /// Steam's iterative `GetItemPriceFromTotal`.
+  int buyerPays(int receive, {double? publisherPct}) =>
+      breakdown(receive, publisherPct: publisherPct).buyerPays;
+
+  /// Find the largest valid seller amount within the buyer's budget.
+  /// Monotonic search works across both caps, zero rates and price gaps.
   int receiveFromTotal(int total, {double? publisherPct}) {
-    final pub = publisherPct ?? _pubPct;
-    final inc = wallet.currencyIncrement;
-    final floor = wallet.marketMinimum;
-    final initialGuess = (total / (1.0 + pub + _steamPct)).floor();
-    final maxBase = total - (2 * floor);
-    var base = toValidMarketPrice(initialGuess < maxBase ? initialGuess : maxBase);
-    for (var i = 0; i < 3; i++) {
-      final calc = _totalWith(base, pub);
-      if (calc == total) return base;
-      if (calc < total) {
-        base += inc;
+    if (total <= 0) return 0;
+    var low = wallet.marketMinimum;
+    var high = total;
+    while (low < high) {
+      final mid = low + (high - low + 1) ~/ 2;
+      if (buyerPays(mid, publisherPct: publisherPct) <= total) {
+        low = mid;
       } else {
-        base -= inc;
-        break;
+        high = mid - 1;
       }
     }
-    return base < floor ? floor : base;
+    return toValidMarketPrice(low);
   }
 
-  int _totalWith(int receive, double pub) =>
-      toValidMarketPrice(receive) + _fee(receive, pub) + _fee(receive, _steamPct);
+  /// A seller amount can be submitted only if Steam won't silently round it.
+  FeeBreakdown? quoteFromReceive(int receive, {double? publisherPct}) {
+    final quote = breakdown(receive, publisherPct: publisherPct);
+    if (receive <= 0 ||
+        receive != quote.receive ||
+        quote.buyerPays < 3 * wallet.marketMinimum ||
+        quote.buyerPays > (wallet.tradeMaxBalance ?? 0x7fffffff)) {
+      return null;
+    }
+    return quote;
+  }
 
-  /// Fee breakdown for a given seller-receive amount.
+  /// Never submit an approximate inverse as if it matched the entered total.
+  FeeBreakdown? quoteFromTotal(int total, {double? publisherPct}) {
+    final receive = receiveFromTotal(total, publisherPct: publisherPct);
+    final quote = quoteFromReceive(receive, publisherPct: publisherPct);
+    return quote?.buyerPays == total ? quote : null;
+  }
+
   FeeBreakdown breakdown(int receive, {double? publisherPct}) {
-    final pub = publisherPct ?? _pubPct;
-    final steamFee = _fee(receive, _steamPct);
-    final pubFee = _fee(receive, pub);
+    final base = receive == 0 ? 0 : toValidMarketPrice(receive);
+    final steam = base == 0
+        ? 0
+        : _fee(base, _steamRate ?? wallet.steamFeePct, steamFeeCap);
+    final publisher = base == 0
+        ? 0
+        : _fee(
+            base,
+            _publisherRate ?? publisherPct ?? wallet.publisherFeePct,
+            publisherFeeCap,
+          );
     return FeeBreakdown(
-      receive: receive,
-      steamFee: steamFee,
-      publisherFee: pubFee,
-      buyerPays: toValidMarketPrice(receive) + steamFee + pubFee,
+      receive: base,
+      steamFee: steam,
+      publisherFee: publisher,
+      buyerPays: base + steam + publisher,
     );
   }
 }

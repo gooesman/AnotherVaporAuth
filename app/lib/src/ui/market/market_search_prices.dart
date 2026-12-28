@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/models/market_search.dart';
 import '../../core/models/steam_item.dart';
 import '../../services/steam_request_scope.dart';
 import 'item_market_actions.dart';
@@ -26,6 +27,7 @@ class MarketSearchPrices extends ChangeNotifier {
   final DateTime Function() _now;
   final _visible = <Object, MarketSearchPriceKey>{};
   final _values = <MarketSearchPriceKey, MarketSearchQuote>{};
+  final _changes = <MarketSearchPriceKey, (int, double?)>{};
   SteamRequestScope? _scope;
   MarketSearchPriceKey? _reading;
   Timer? _timer;
@@ -34,6 +36,66 @@ class MarketSearchPrices extends ChangeNotifier {
   Object? _pauseError;
   int _generation = 0;
   bool _disposed = false;
+
+  /// Record only successful network reads. Rebuilding a row or reusing the
+  /// same cache entry must not manufacture a second observation.
+  void record(MarketSearchPriceKey key, MarketPrice? price) {
+    final minor = marketQuoteMinor(price?.lowest);
+    if (minor == null || minor <= 0) return;
+    final previous = _changes.remove(key)?.$1;
+    if (_changes.length == 256) _changes.remove(_changes.keys.first);
+    _changes[key] = (
+      minor,
+      previous == null ? null : (minor - previous) / previous,
+    );
+  }
+
+  void clearChanges() => _changes.clear();
+
+  double? change(MarketSearchPriceKey key) =>
+      quote(key).price?.lowest == null ? null : _changes[key]?.$2;
+
+  List<MarketSearchItem> filter(
+    List<MarketSearchItem> items,
+    MarketSearchFilter filter,
+    int currency,
+    String language,
+  ) {
+    if (filter == defaultMarketFilter) return items;
+    final rows = <(int, num?)>[];
+    for (final (index, item) in items.indexed) {
+      final key = (item.appid, item.marketHashName, currency, language);
+      final quote = this.quote(key);
+      final price = marketQuoteMinor(quote.price?.lowest);
+      // Pending rows stay visible so only the viewport can trigger a read.
+      if (filter.min != null || filter.max != null) {
+        if (price == null && !quote.loading && quote.error == null) continue;
+        if (price != null &&
+            (price < (filter.min ?? 0) || price > (filter.max ?? 0x7fffffff))) {
+          continue;
+        }
+      }
+      rows.add((
+        index,
+        switch (filter.sort) {
+          MarketSearchSort.priceAsc => price,
+          MarketSearchSort.priceDesc => price == null ? null : -price,
+          MarketSearchSort.rise => change(key) == null ? null : -change(key)!,
+          MarketSearchSort.drop => change(key),
+          MarketSearchSort.steam => null,
+        },
+      ));
+    }
+    if (filter.sort != MarketSearchSort.steam) {
+      rows.sort((a, b) {
+        final byValue = (a.$2 ?? double.infinity).compareTo(
+          b.$2 ?? double.infinity,
+        );
+        return byValue != 0 ? byValue : a.$1.compareTo(b.$1);
+      });
+    }
+    return [for (final row in rows) items[row.$1]];
+  }
 
   MarketSearchQuote quote(MarketSearchPriceKey key) {
     final value = _values[key];
@@ -117,6 +179,7 @@ class MarketSearchPrices extends ChangeNotifier {
     try {
       final price = await scope.run(() => cache.lookup(key.$1, key.$2, key.$3));
       if (_disposed || generation != _generation || _reading != key) return;
+      record(key, price);
       _values[key] = MarketSearchQuote(price: price);
     } catch (error) {
       if (_disposed || generation != _generation || _reading != key) return;

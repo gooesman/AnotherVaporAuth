@@ -382,6 +382,92 @@ void main() {
   );
 
   test(
+    'failed refresh keeps recent values and reopening retries immediately',
+    () {
+      fakeAsync((clock) {
+        final (adapter, loader, _) = _loader(clock);
+        DashboardLease open() =>
+            loader.acquire(_account(), wallet: true, listings: true);
+        var lease = open();
+        _flush(clock);
+        final checkedAt = lease.data.wallet.checkedAt;
+        clock.elapse(const Duration(seconds: 1));
+        adapter.respond = (_) => throw TimeoutException('Offline');
+        lease.refresh();
+        _flush(clock);
+        expect(lease.data.wallet.failed, isTrue);
+        expect(lease.data.wallet.value?.balance, 12345);
+        expect(lease.data.wallet.checkedAt, checkedAt);
+        expect(lease.data.listings.failed, isTrue);
+        expect(lease.data.listings.value, isEmpty);
+        expect(lease.data.listings.checkedAt, checkedAt);
+        lease.release();
+        adapter.respond = _success;
+        lease = open();
+        _flush(clock);
+        expect(adapter.requests, hasLength(6));
+        expect(lease.data.wallet.failed, isFalse);
+        expect(lease.data.listings.failed, isFalse);
+        expect(lease.data.wallet.checkedAt, isNot(checkedAt));
+        lease.release();
+        loader.clear();
+      });
+    },
+  );
+
+  test(
+    'expired or revoked sessions cannot reuse cached wallet or listings',
+    () {
+      fakeAsync((clock) {
+        final (adapter, loader, _) = _loader(clock);
+        final account = _account()..session.refreshToken = null;
+        final lease = loader.acquire(account, wallet: true, listings: true);
+        _flush(clock);
+        expect(lease.data.wallet.value?.balance, 12345);
+        adapter.respond = (_) => _json({}, 401);
+        lease.refresh();
+        _flush(clock);
+        expect(lease.data.wallet.needsLogin, isTrue);
+        expect(lease.data.wallet.value, isNull);
+        expect(lease.data.listings.value, isNull);
+        expect(lease.data.wallet.checkedAt, isNull);
+        expect(lease.data.listings.checkedAt, isNull);
+        lease.release();
+        loader.clear();
+      });
+    },
+  );
+
+  test(
+    'returning from background refreshes old data and limits stale display',
+    () {
+      fakeAsync((clock) {
+        final (adapter, loader, _) = _loader(clock);
+        DashboardLease open() =>
+            loader.acquire(_account(), wallet: true, listings: true);
+        var lease = open();
+        _flush(clock);
+        lease.release();
+        clock.elapse(const Duration(seconds: 31));
+        adapter.respond = (_) => throw TimeoutException('Offline');
+        lease = open();
+        _flush(clock);
+        expect(adapter.requests, hasLength(4));
+        expect(lease.data.wallet.failed, isTrue);
+        expect(lease.data.wallet.value?.balance, 12345);
+        expect(lease.data.listings.value, isEmpty);
+        clock.elapse(const Duration(minutes: 5));
+        expect(lease.data.wallet.value, isNull);
+        expect(lease.data.listings.value, isNull);
+        expect(lease.data.wallet.checkedAt, isNull);
+        expect(lease.data.listings.checkedAt, isNull);
+        lease.release();
+        loader.clear();
+      });
+    },
+  );
+
+  test(
     'source, credentials and language partition the bounded memory cache',
     () {
       fakeAsync((clock) {

@@ -169,7 +169,7 @@ class InventoryClient {
       final m = a as Map<String, dynamic>;
       final d = descByKey['${m['classid']}_${m['instanceid']}'];
       if (d == null) continue;
-      final feeApp = d['market_fee'];
+      final feeRate = double.tryParse('${d['market_fee']}');
       final rarity = _rarity(d);
       items.add(
         InventoryItem(
@@ -185,7 +185,9 @@ class InventoryClient {
           iconUrl: itemImageUrl(d['icon_url'] as String?),
           marketable: asInt(d['marketable']) == 1,
           tradable: asInt(d['tradable']) == 1,
-          publisherFeePct: feeApp is num ? feeApp.toDouble() : null,
+          publisherFeePct: feeRate != null && feeRate >= 0 && feeRate <= 1
+              ? feeRate
+              : null,
           rarityColor: rarity.color,
           rarityName: rarity.name,
           tags: _tags(d),

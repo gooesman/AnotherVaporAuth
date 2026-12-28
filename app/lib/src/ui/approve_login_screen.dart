@@ -1,5 +1,5 @@
-import 'dart:io';
-
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -14,12 +14,17 @@ import '../services/auto_login.dart';
 import '../services/screen_qr_capture.dart';
 import 'login_screen.dart';
 import 'widgets/ava_panel.dart';
+import 'widgets/login_approval_dialog.dart';
 import 'widgets/scanline_overlay.dart';
 import 'error_text.dart';
 
 final screenQrCaptureProvider = Provider<ScreenQrCapture>(
   (ref) => const ScreenQrCapture(),
 );
+
+bool get _canScan =>
+    defaultTargetPlatform == TargetPlatform.android ||
+    defaultTargetPlatform == TargetPlatform.iOS;
 
 bool _accountStillAvailable(WidgetRef ref, SteamGuardAccount account, int id) {
   final data = ref.read(appControllerProvider).value;
@@ -64,7 +69,7 @@ Future<void> quickApproveLogin(
   SteamGuardAccount account,
 ) async {
   final l = AppLocalizations.of(context);
-  if (!(Platform.isAndroid || Platform.isIOS)) {
+  if (!_canScan) {
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => ApproveLoginScreen(initialAccount: account),
@@ -119,19 +124,26 @@ Future<void> quickApproveLogin(
     ).showSnackBar(SnackBar(content: Text(l.approveSessionUnavailable)));
     return;
   }
-  final approve = await _confirmApproveDialog(context, account, info);
-  if (approve == null || !context.mounted) return;
+  final decision = await _confirmApproveDialog(context, account, info);
+  if (decision == null || !context.mounted) return;
   if (!_accountStillAvailable(ref, account, accountId) ||
       !qrApprovalIdentityMatches(account)) {
     return;
   }
   try {
-    final ok = await client.respond(account, challenge, approve: approve);
+    final ok = await client.respond(
+      account,
+      challenge,
+      approve: decision.approve,
+      rememberPassword: decision.rememberPassword,
+    );
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          ok ? (approve ? l.approveSuccess : l.approveRejected) : l.commonError,
+          ok
+              ? (decision.approve ? l.approveSuccess : l.approveRejected)
+              : l.commonError,
         ),
       ),
     );
@@ -143,10 +155,10 @@ Future<void> quickApproveLogin(
   }
 }
 
-Future<bool?> _confirmApproveDialog(
+Future<LoginDecision?> _confirmApproveDialog(
   BuildContext context,
   SteamGuardAccount account,
-  AuthSessionInfo? info,
+  AuthSessionInfo info,
 ) {
   final l = AppLocalizations.of(context);
   final t = Theme.of(context).extension<AvaTokens>()!;
@@ -157,48 +169,29 @@ Future<bool?> _confirmApproveDialog(
       style: TextStyle(color: t.muted, fontSize: context.r(13)),
     ),
   );
-  return showDialog<bool>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      title: Text(l.approveTitle),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            account.accountName ?? '${account.steamId}',
-            style: TextStyle(
-              fontWeight: FontWeight.bold,
-              fontSize: context.r(15),
-            ),
-          ),
-          detail('SteamID: ${account.steamId}'),
-          SizedBox(height: context.r(6)),
-          if (info != null) ...[
-            if (info.location.isNotEmpty)
-              detail('${l.approveLocation}: ${info.location}'),
-            if (info.ip.isNotEmpty) detail('IP: ${info.ip}'),
-            if (info.deviceName.isNotEmpty)
-              detail('${l.approveDevice}: ${info.deviceName}'),
-          ],
-          SizedBox(height: context.r(12)),
-          Text(
-            l.approveWarnStranger,
-            style: TextStyle(color: t.warn, fontSize: context.r(12.5)),
-          ),
-        ],
+  return showLoginApprovalDialog(
+    context,
+    title: l.approveTitle,
+    details: [
+      Text(
+        account.accountName ?? '${account.steamId}',
+        style: TextStyle(fontWeight: FontWeight.bold, fontSize: context.r(15)),
       ),
-      actions: [
-        OutlinedButton(
-          onPressed: () => Navigator.pop(ctx, false),
-          child: Text(l.approveReject),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(ctx, true),
-          child: Text(l.approveButton),
-        ),
-      ],
-    ),
+      detail('SteamID: ${account.steamId}'),
+      SizedBox(height: context.r(6)),
+      if (info.location.isNotEmpty)
+        detail('${l.approveLocation}: ${info.location}'),
+      if (info.ip.isNotEmpty) detail('IP: ${info.ip}'),
+      if (info.deviceName.isNotEmpty)
+        detail('${l.approveDevice}: ${info.deviceName}'),
+      SizedBox(height: context.r(12)),
+      Text(
+        l.approveWarnStranger,
+        style: TextStyle(color: t.warn, fontSize: context.r(12.5)),
+      ),
+    ],
+    rejectLabel: l.approveReject,
+    approveLabel: l.approveButton,
   );
 }
 
@@ -217,8 +210,6 @@ class _ApproveLoginScreenState extends ConsumerState<ApproveLoginScreen> {
   bool _initializedAccount = false;
   bool _busy = false;
   String? _message;
-
-  bool get _canScan => Platform.isAndroid || Platform.isIOS;
 
   @override
   void dispose() {
@@ -329,7 +320,7 @@ class _ApproveLoginScreenState extends ConsumerState<ApproveLoginScreen> {
         return;
       }
       final client = QrApprovalClient(ref.read(apiClientProvider));
-      var finalApprove = approve;
+      var decision = (approve: approve, rememberPassword: true);
       if (approve) {
         AuthSessionInfo? info;
         try {
@@ -342,7 +333,7 @@ class _ApproveLoginScreenState extends ConsumerState<ApproveLoginScreen> {
         }
         final confirmed = await _confirmApproveDialog(context, account, info);
         if (!mounted || confirmed == null) return;
-        finalApprove = confirmed;
+        decision = confirmed;
       }
       if (!_accountStillAvailable(ref, account, accountId) ||
           !qrApprovalIdentityMatches(account)) {
@@ -352,12 +343,13 @@ class _ApproveLoginScreenState extends ConsumerState<ApproveLoginScreen> {
       final ok = await client.respond(
         account,
         challenge,
-        approve: finalApprove,
+        approve: decision.approve,
+        rememberPassword: decision.rememberPassword,
       );
       if (!mounted) return;
       setState(() {
         _message = ok
-            ? (finalApprove ? l.approveSuccess : l.approveRejected)
+            ? (decision.approve ? l.approveSuccess : l.approveRejected)
             : l.commonError;
       });
     } catch (e) {
@@ -531,6 +523,52 @@ class _ScannerPageState extends State<_ScannerPage> {
   // animation plays; without this latch each extra detection pops another
   // route *below* the scanner, leaving a blank Navigator.
   bool _done = false;
+  bool _picking = false;
+
+  String? _firstCode(BarcodeCapture? capture) => capture?.barcodes
+      .map((barcode) => barcode.rawValue)
+      .firstWhere((v) => v != null && v.isNotEmpty, orElse: () => null);
+
+  void _finish(String code) {
+    if (_done || ModalRoute.of(context)?.isCurrent != true) return;
+    _done = true;
+    Navigator.of(context).pop(code);
+  }
+
+  Future<void> _pickFromGallery() async {
+    if (_picking || _done) return;
+    setState(() => _picking = true);
+    String? code;
+    try {
+      final file = await openFile(
+        acceptedTypeGroups: const [
+          XTypeGroup(
+            mimeTypes: ['image/*'],
+            uniformTypeIdentifiers: ['public.image'],
+          ),
+        ],
+      );
+      if (file == null || !mounted) return;
+      // Leave the camera controller and its lifecycle with MobileScanner.
+      final capture = await MobileScannerPlatform.instance.analyzeImage(
+        file.path,
+        formats: const [BarcodeFormat.qrCode],
+      );
+      code = _firstCode(capture);
+    } catch (_) {
+      // Report a failed decode without exposing the path or native error.
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+    if (!mounted || _done) return;
+    if (code != null) {
+      _finish(code);
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(AppLocalizations.of(context).approveNoQrInImage)),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -540,14 +578,20 @@ class _ScannerPageState extends State<_ScannerPage> {
       appBar: AppBar(title: Text(AppLocalizations.of(context).loginViaQr)),
       body: MobileScanner(
         onDetect: (capture) {
-          if (_done) return;
-          final code = capture.barcodes
-              .map((b) => b.rawValue)
-              .firstWhere((v) => v != null && v.isNotEmpty, orElse: () => null);
-          if (code == null) return;
-          _done = true;
-          Navigator.of(context).pop(code);
+          if (_done || _picking || !mounted) return;
+          final code = _firstCode(capture);
+          if (code != null) _finish(code);
         },
+      ),
+      floatingActionButton: FloatingActionButton(
+        onPressed: _picking ? null : _pickFromGallery,
+        tooltip: AppLocalizations.of(context).approvePickImage,
+        child: _picking
+            ? const SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.photo_library),
       ),
     );
   }

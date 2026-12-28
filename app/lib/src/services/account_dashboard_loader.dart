@@ -155,9 +155,19 @@ class DashboardValue<T> {
   bool needsLogin = false;
   DateTime? checkedAt;
   SteamRequestScope? _scope;
+  Timer? _expiry;
+
+  void _discard() {
+    _expiry?.cancel();
+    _expiry = null;
+    value = null;
+    checkedAt = null;
+  }
 }
 
 class DashboardData extends ChangeNotifier {
+  static const _fallbackLifetime = Duration(minutes: 5);
+
   DashboardData._(this._loader, this.account)
     : _language = _loader.api.steamLanguage,
       _source = _loader._source(account);
@@ -215,6 +225,8 @@ class DashboardData extends ChangeNotifier {
     section._scope?.cancel();
     section._scope = null;
     section.loading = false;
+    // A cancelled retry did not make the last failed snapshot fresh again.
+    if (section._expiry != null) section.failed = true;
   }
 
   void _clear() {
@@ -224,12 +236,10 @@ class DashboardData extends ChangeNotifier {
     _cancel(friends);
     _cancel(inventory);
     _sessionScope?.cancel();
-    wallet.value = null;
-    listings.value = null;
-    friends.value = null;
-    inventory.value = null;
-    wallet.checkedAt = listings.checkedAt = friends.checkedAt =
-        inventory.checkedAt = null;
+    wallet._discard();
+    listings._discard();
+    friends._discard();
+    inventory._discard();
     notifyListeners();
   }
 
@@ -269,11 +279,18 @@ class DashboardData extends ChangeNotifier {
     // Do not cache failures: after enabling a proxy, explicit retry and
     // reopening the overview must be able to recover immediately.
     if (!force &&
+        !section.failed &&
         section.value != null &&
         age != null &&
         !age.isNegative &&
         age < _loader.cacheLifetime) {
       return;
+    }
+    final canRetain = section == wallet || section == listings;
+    if (canRetain &&
+        age != null &&
+        (age.isNegative || age >= _fallbackLifetime)) {
+      section._discard();
     }
     final scope = SteamRequestScope(timeout: _loader.timeout);
     section
@@ -303,15 +320,30 @@ class DashboardData extends ChangeNotifier {
           }
         });
         if (_cleared || section._scope != scope) return;
+        section._expiry?.cancel();
+        section._expiry = null;
         section.value = value;
         section.checkedAt = _loader.now();
       } catch (error) {
         if (_cleared || section._scope != scope) return;
         section
-          ..value = null
-          ..checkedAt = null
           ..failed = true
           ..needsLogin = SessionManager.isAuthenticationError(error);
+        // The original success time bounds the fallback, even after retries.
+        final checkedAt = section.checkedAt;
+        if (!canRetain || section.needsLogin || checkedAt == null) {
+          section._discard();
+        } else {
+          final age = _loader.now().difference(checkedAt);
+          if (age.isNegative || age >= _fallbackLifetime) {
+            section._discard();
+          } else {
+            section._expiry ??= Timer(_fallbackLifetime - age, () {
+              section._discard();
+              notifyListeners();
+            });
+          }
+        }
       } finally {
         if (!_cleared && section._scope == scope) {
           section._scope = null;

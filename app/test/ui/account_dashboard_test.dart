@@ -448,6 +448,51 @@ void main() {
   );
 
   testWidgets(
+    'wallet and listings show the last successful time on failure and retry on resume',
+    (tester) async {
+      final inventory = _Inventory({1: Future.value(_wallet(12345))});
+      final market = _Market();
+      await tester.pumpWidget(
+        _app(
+          AccountDashboard(account: _account(1), onAction: (_) {}),
+          inventory,
+          market,
+          _Settings()..sections = ['wallet', 'listings'],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final wallet = Completer<WalletInfo>();
+      final listings = Completer<List<MarketListing>>();
+      inventory.wallets[1] = wallet.future;
+      market.pending = listings.future;
+      await tester.tap(find.byTooltip('Refresh').first);
+      await tester.pump();
+      expect(find.text('CNY 123.45'), findsOneWidget);
+      expect(find.text('Synthetic held item'), findsOneWidget);
+      wallet.completeError(TimeoutException('Synthetic timeout'));
+      listings.completeError(TimeoutException('Synthetic timeout'));
+      await tester.pumpAndSettle();
+      expect(find.text('CNY 123.45'), findsOneWidget);
+      expect(find.text('Synthetic held item'), findsOneWidget);
+      expect(
+        find.textContaining('Refresh failed. Showing data from '),
+        findsNWidgets(2),
+      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      inventory.wallets[1] = Future.value(_wallet(8900));
+      market.pending = Future.value([]);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(inventory.calls, 3);
+      expect(market.calls, 3);
+      expect(find.text('CNY 89.00'), findsOneWidget);
+      expect(find.text('Synthetic held item'), findsNothing);
+      expect(find.textContaining('Refresh failed.'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'local account and completed listings render while wallet waits',
     (tester) async {
       final wallet = Completer<WalletInfo>();

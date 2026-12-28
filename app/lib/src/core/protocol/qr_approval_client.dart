@@ -176,11 +176,13 @@ class QrApprovalClient {
     SteamGuardAccount account,
     QrChallenge challenge, {
     required bool approve,
+    bool rememberPassword = true,
   }) => respondToSession(
     account,
     version: challenge.version,
     clientId: challenge.clientId,
     approve: approve,
+    rememberPassword: rememberPassword,
   );
 
   /// Approves/denies a specific auth session (by client id + version). Signs the
@@ -191,6 +193,7 @@ class QrApprovalClient {
     required int version,
     required int clientId,
     required bool approve,
+    bool rememberPassword = true,
   }) async {
     final accessToken = requireAccessToken(account);
     final signature = _signature(
@@ -206,7 +209,8 @@ class QrApprovalClient {
       ..writeFixed64(3, account.steamId) // steamid (fixed64!)
       ..writeBytes(4, signature) // signature
       ..writeBool(5, approve) // confirm
-      ..writeVarint(6, 1); // persistence = Persistent
+      // Steam defaults omitted persistence to Persistent, so write 0 too.
+      ..writeVarint(6, rememberPassword ? 1 : 0);
 
     final fields = (await api.callProtobuf(
       'IAuthenticationService',

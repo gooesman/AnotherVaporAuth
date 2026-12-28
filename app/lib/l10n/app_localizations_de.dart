@@ -3657,4 +3657,147 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get syncPartialRetry =>
       'Abgeschlossene Inhalte bleiben erhalten. Nicht abgeschlossene Inhalte können erneut versucht werden.';
+
+  @override
+  String dashboardCachedAt(String time) {
+    return 'Aktualisierung fehlgeschlagen. Daten von $time.';
+  }
+
+  @override
+  String get approveRememberPassword =>
+      'Mein Passwort auf diesem Gerät speichern';
+
+  @override
+  String get approvePickImage => 'QR-Code aus der Galerie wählen';
+
+  @override
+  String get approveNoQrInImage =>
+      'In diesem Bild wurde kein QR-Code gefunden.';
+
+  @override
+  String get marketWatchImport => 'Aus Steam importieren';
+
+  @override
+  String get marketWatchImportEmpty =>
+      'Keine importierbaren Produkte auf Steam.';
+
+  @override
+  String get marketDepth => 'Orderbuch und Verkäufe';
+
+  @override
+  String get marketBid => 'Höchstes Gebot';
+
+  @override
+  String get marketContents => 'Inhalt';
+
+  @override
+  String get marketOffers => 'Erste 20 Angebote · Steam-Währung';
+
+  @override
+  String get marketWear => 'Abnutzung';
+
+  @override
+  String get marketBuyOrders => 'Kaufaufträge';
+
+  @override
+  String get marketNoOrders => 'Keine Kaufaufträge';
+
+  @override
+  String get marketTransactions => 'Marktverlauf';
+
+  @override
+  String get marketDiscardChange => 'Preisänderung zurückziehen';
+
+  @override
+  String get marketDiscardHint =>
+      'Nur die Preisänderung zurückziehen? Das Angebot bleibt aktiv.';
+
+  @override
+  String get marketDiscarded => 'Preisänderung zurückgezogen.';
+
+  @override
+  String get marketDifference => 'Differenz zum günstigsten Angebot';
+
+  @override
+  String get marketRepricePending => 'Preisänderung ausstehend';
+
+  @override
+  String get marketFeesUnavailable =>
+      'Steam-Gebühren sind nicht verfügbar. Der Kaufpreis kann nicht berechnet werden.';
+
+  @override
+  String get marketInexactPrice =>
+      'Dieser Preis entspricht nicht den Steam-Preisregeln. Versuchen Sie einen anderen Betrag.';
+
+  @override
+  String get marketSteamFee => 'Steam-Gebühr';
+
+  @override
+  String get marketPublisherFee => 'Spielgebühr';
+
+  @override
+  String get marketAutoConfirmInfo =>
+      'Nur Angebote mit übereinstimmender ID werden automatisch bestätigt. Bestätigen Sie die übrigen manuell.';
+
+  @override
+  String get marketWatchSave => 'Suche speichern';
+
+  @override
+  String get marketWatchQueries => 'Gespeicherte Suchen';
+
+  @override
+  String get marketWatchEdit => 'Favorit bearbeiten';
+
+  @override
+  String get marketWatchAlias => 'Anzeigename';
+
+  @override
+  String get marketWatchGroup => 'Gruppe';
+
+  @override
+  String get marketWatchGroups => 'Alle Gruppen';
+
+  @override
+  String get marketWatchUngrouped => 'Ohne Gruppe';
+
+  @override
+  String get marketWatchReorder => 'Zum Sortieren ziehen';
+
+  @override
+  String get marketWatchFilters => 'Filtern und sortieren';
+
+  @override
+  String get marketWatchSort => 'Sortieren nach';
+
+  @override
+  String get marketWatchDefault => 'Steam-Reihenfolge';
+
+  @override
+  String get marketWatchMin => 'Mindestpreis';
+
+  @override
+  String get marketWatchMax => 'Höchstpreis';
+
+  @override
+  String get marketWatchPriceAsc => 'Preis aufsteigend';
+
+  @override
+  String get marketWatchPriceDesc => 'Preis absteigend';
+
+  @override
+  String get marketWatchRangeError => 'Preisspanne prüfen.';
+
+  @override
+  String get marketWatchScope =>
+      'Filter und Sortierung gelten für geladene Treffer. Preise werden beim Anzeigen abgerufen.';
+
+  @override
+  String get marketWatchTrendUp => 'Größter Anstieg';
+
+  @override
+  String get marketWatchTrendDown => 'Größter Rückgang';
+
+  @override
+  String get marketWatchTrendNote =>
+      'Änderung zum vorherigen Preis in derselben Währung auf diesem Bildschirm. Artikel mit weniger als zwei Preisen stehen am Ende.';
 }

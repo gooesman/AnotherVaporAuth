@@ -179,7 +179,10 @@ class _DashboardFavoritesCardState extends ConsumerState<DashboardFavoritesCard>
                   contentPadding: EdgeInsets.zero,
                   leading: MarketThumbnail(item: item, size: 40),
                   title: Text(
-                    item.name,
+                    switch (saved?.info[item.favoriteKey]?.alias) {
+                      final String alias when alias.isNotEmpty => alias,
+                      _ => item.name,
+                    },
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),

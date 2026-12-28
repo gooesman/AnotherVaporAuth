@@ -217,6 +217,7 @@ class _SyncCompareScreenState extends ConsumerState<SyncCompareScreen> {
     final path = diff.path
         .replaceFirst('market_favorites.currency', l.syncCompareCurrency)
         .replaceFirst('market_favorites.items.', '${l.syncCompareFavorites} / ')
+        .replaceFirst('market_favorites.searches.', '${l.marketWatchQueries} / ')
         .replaceFirst('steam_acceleration.url', l.syncCompareSubscription)
         .replaceFirst('steam_acceleration.nodes', l.syncCompareNodes)
         .replaceFirst('steam_acceleration.selected', l.syncCompareSelectedNode);

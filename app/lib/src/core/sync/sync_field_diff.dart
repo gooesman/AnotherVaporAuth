@@ -60,7 +60,18 @@ List<SyncFieldDiff> syncFieldDiff(
                 '${row['appid']}/${row['market_hash_name']}': row,
             }
           : {};
-      walk(path, byProduct(a), byProduct(b));
+      final here = byProduct(a);
+      final there = byProduct(b);
+      final localOrder = here.keys.where(there.containsKey).toList();
+      final remoteOrder = there.keys.where(here.containsKey).toList();
+      walk('$path.order', localOrder, remoteOrder);
+      walk(path, here, there);
+    } else if (path == 'market_favorites.searches') {
+      // Compare each saved query separately, retaining its drag position.
+      Map<String, Object?> byIndex(Object? value) => value is List
+          ? {for (final (i, row) in value.indexed) '${i + 1}': row}
+          : {};
+      walk(path, byIndex(a), byIndex(b));
     } else {
       result.add(SyncFieldDiff(path, a, b, false));
     }

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:ava/src/app/market_favorites.dart';
+import 'package:ava/src/core/sync/sync_field_diff.dart';
 import 'package:ava/src/core/sync/sync_payload.dart';
 import 'package:ava/src/services/sync/sync_config_store.dart';
 import 'package:ava/src/services/sync/sync_engine.dart';
@@ -89,6 +91,55 @@ Future<void> automatic(SyncEngine engine) async {
 }
 
 void main() {
+  test(
+    'pull keeps local-only queries and listing pins, applies shared order and labels',
+    () async {
+      final server = fixture.InMemoryServer();
+      final a = device(server, 'a');
+      final b = device(server, 'b');
+      Map<String, dynamic> query(String text) => {
+        'query': text,
+        'sort': 'priceAsc',
+        'currency': 1,
+        'max': 200,
+      };
+      final remote = favorites(['b', 'a'])
+        ..['searches'] = [query('one')..['group'] = 'Remote', query('remote')];
+      (remote['items'] as List).last.addAll({
+        'alias': 'New',
+        'listing_ids': ['42'],
+      });
+      final local = favorites(['a', 'local item', 'b'])
+        ..['searches'] = [query('one'), query('local')];
+      (local['items'] as List).first['listing_ids'] = ['41', '42'];
+      final paths = syncFieldDiff(
+        {'market_favorites': local},
+        {'market_favorites': remote},
+      ).map((diff) => diff.path);
+      expect(paths, contains('market_favorites.items.order'));
+      expect(paths, contains('market_favorites.searches.1.group'));
+      a.settingsPort.values['market_favorites'] = remote;
+      b.settingsPort.values['market_favorites'] = local;
+      await a.engine.setUploadSelection(favoritesOnly);
+      await a.engine.uploadNow();
+      await b.engine.setPullSelection(favoritesOnly);
+      await b.engine.pullNow();
+      expect(b.engine.status.hasError, isFalse);
+      final merged = MarketFavorites.fromJson(
+        b.settingsPort.values['market_favorites'],
+      );
+      expect(merged.items.map((item) => item.name), ['b', 'local item', 'a']);
+      expect(merged.info[(730, 'a')]?.alias, 'New');
+      expect(merged.pins[(730, 'a')], {'41', '42'});
+      expect(merged.searches.map((search) => search.query), [
+        'one',
+        'local',
+        'remote',
+      ]);
+      expect(merged.info[merged.searches.first]?.group, 'Remote');
+    },
+  );
+
   test(
     'old configuration migrates selections independently and keeps disabled settings',
     () {

@@ -76,10 +76,14 @@ changes, on foreground return when the last result is stale, or when you choose
 to check, rather than continuously polling Steam.
 Results describe reachability, not account authentication or trading permission.
 
-Market favorites store public product identities, display metadata and your
-selected quote currency in a local `market_favorites.json` file. With **Sync app
-settings** enabled, these fields are also included in the encrypted settings
-document; cached prices and availability counts are not synchronized. Only
+On mobile the app decodes a selected QR image locally. Login approval sends
+your decision and remember-login preference to Steam.
+
+Market favorites store public item and listing IDs, display metadata, aliases,
+groups, order, currency and searches and filters you explicitly save in
+`market_favorites.json`. Selecting favorites for sync includes those fields in
+the encrypted settings document. Unsaved searches, cached prices and availability
+counts stay out of sync. Import reads your Steam watchlist on demand. Only
 visible market rows, including rows in an enabled overview favorites card,
 request quotes from Steam, with no background price polling. Overview card
 visibility and card positions and sizes for each window-width layout are

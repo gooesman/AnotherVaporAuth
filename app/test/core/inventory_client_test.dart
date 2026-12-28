@@ -68,6 +68,14 @@ Future<InventoryItem> _item(Map<String, dynamic> description) async {
 }
 
 void main() {
+  test('reads item rate strings without mistaking the fee app for a rate', () async {
+    final item = await _item({'market_fee': '0.07', 'market_fee_app': 730});
+    expect(item.publisherFeePct, 0.07);
+    expect((await _item({'market_fee': 0})).publisherFeePct, 0);
+    expect((await _item({'market_fee': 'NaN'})).publisherFeePct, isNull);
+    expect((await _item({'market_fee_app': 730})).publisherFeePct, isNull);
+  });
+
   test(
     'keeps Steam owner cooldown dates and strips presentation markup',
     () async {
@@ -465,6 +473,7 @@ void main() {
           'wallet_publisher_fee_percent_default': '0.10',
           'wallet_market_minimum': '7',
           'wallet_currency_increment': '1',
+          'wallet_trade_max_balance': '149900',
         });
       final result = await InventoryClient(api).wallet(_account());
       expect(api.requestedPath, '/profiles/${_account().steamId}/inventory/');
@@ -473,6 +482,8 @@ void main() {
       expect(result.balance, 12345);
       expect(result.delayedBalance, 678);
       expect(result.steamFeePct, .05);
+      expect(result.hasMarketRounding, isTrue);
+      expect(result.tradeMaxBalance, 149900);
     },
   );
 
@@ -480,6 +491,7 @@ void main() {
     final api = _InventoryApi()..html = _page({});
     final wallet = await InventoryClient(api).wallet(_account());
     expect(wallet.balance, isNull);
+    expect(wallet.hasMarketRounding, isFalse);
     expect(wallet.delayedBalance, isNull);
     expect(WalletInfo.fallback.balance, isNull);
     expect(WalletInfo.fromJson({'wallet_balance': '0'}).balance, 0);

@@ -3721,4 +3721,145 @@ class AppLocalizationsRu extends AppLocalizations {
   @override
   String get syncPartialRetry =>
       'Завершённые элементы сохранены. Незавершённые можно повторить.';
+
+  @override
+  String dashboardCachedAt(String time) {
+    return 'Обновить не удалось. Данные на $time.';
+  }
+
+  @override
+  String get approveRememberPassword =>
+      'Запомнить мой пароль на этом устройстве';
+
+  @override
+  String get approvePickImage => 'Выбрать QR-код из галереи';
+
+  @override
+  String get approveNoQrInImage => 'На изображении не найден QR-код.';
+
+  @override
+  String get marketWatchImport => 'Импорт из Steam';
+
+  @override
+  String get marketWatchImportEmpty => 'Нет товаров для импорта.';
+
+  @override
+  String get marketDepth => 'Заявки и продажи';
+
+  @override
+  String get marketBid => 'Лучшая заявка';
+
+  @override
+  String get marketContents => 'Содержимое';
+
+  @override
+  String get marketOffers => 'Первые 20 лотов · Валюта Steam';
+
+  @override
+  String get marketWear => 'Износ';
+
+  @override
+  String get marketBuyOrders => 'Заявки на покупку';
+
+  @override
+  String get marketNoOrders => 'Нет заявок';
+
+  @override
+  String get marketTransactions => 'История рынка';
+
+  @override
+  String get marketDiscardChange => 'Отозвать изменение цены';
+
+  @override
+  String get marketDiscardHint =>
+      'Отозвать изменение цены и оставить лот на продаже?';
+
+  @override
+  String get marketDiscarded => 'Изменение цены отозвано.';
+
+  @override
+  String get marketDifference => 'Разница с минимумом';
+
+  @override
+  String get marketRepricePending => 'Изменение ожидает подтверждения';
+
+  @override
+  String get marketFeesUnavailable =>
+      'Данные о комиссиях Steam недоступны. Рассчитать цену для покупателя не удалось.';
+
+  @override
+  String get marketInexactPrice =>
+      'Цена не соответствует правилам Steam. Укажите другую сумму.';
+
+  @override
+  String get marketSteamFee => 'Комиссия Steam';
+
+  @override
+  String get marketPublisherFee => 'Комиссия игры';
+
+  @override
+  String get marketAutoConfirmInfo =>
+      'Автоматически подтверждаются только лоты с совпадающими идентификаторами. Остальные подтвердите вручную.';
+
+  @override
+  String get marketWatchSave => 'Сохранить поиск';
+
+  @override
+  String get marketWatchQueries => 'Сохранённые запросы';
+
+  @override
+  String get marketWatchEdit => 'Изменить избранное';
+
+  @override
+  String get marketWatchAlias => 'Отображаемое имя';
+
+  @override
+  String get marketWatchGroup => 'Группа';
+
+  @override
+  String get marketWatchGroups => 'Все группы';
+
+  @override
+  String get marketWatchUngrouped => 'Без группы';
+
+  @override
+  String get marketWatchReorder => 'Перетащите для сортировки';
+
+  @override
+  String get marketWatchFilters => 'Фильтр и сортировка';
+
+  @override
+  String get marketWatchSort => 'Сортировка';
+
+  @override
+  String get marketWatchDefault => 'Порядок Steam';
+
+  @override
+  String get marketWatchMin => 'Минимальная цена';
+
+  @override
+  String get marketWatchMax => 'Максимальная цена';
+
+  @override
+  String get marketWatchPriceAsc => 'Цена по возрастанию';
+
+  @override
+  String get marketWatchPriceDesc => 'Цена по убыванию';
+
+  @override
+  String get marketWatchRangeError => 'Проверьте диапазон цен.';
+
+  @override
+  String get marketWatchScope =>
+      'Фильтры и сортировка применяются к загруженным результатам. Цены запрашиваются при показе предмета.';
+
+  @override
+  String get marketWatchTrendUp => 'Сначала рост';
+
+  @override
+  String get marketWatchTrendDown => 'Сначала падение';
+
+  @override
+  String get marketWatchTrendNote =>
+      'Изменение к прошлой цене в той же валюте на этом экране. Предметы с менее чем двумя ценами идут последними.';
 }

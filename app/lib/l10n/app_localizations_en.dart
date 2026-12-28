@@ -3632,4 +3632,145 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get syncPartialRetry =>
       'Completed items are kept. You can retry the unfinished items.';
+
+  @override
+  String dashboardCachedAt(String time) {
+    return 'Refresh failed. Showing data from $time.';
+  }
+
+  @override
+  String get approveRememberPassword => 'Remember my password on this device';
+
+  @override
+  String get approvePickImage => 'Pick QR code from gallery';
+
+  @override
+  String get approveNoQrInImage => 'No QR code found in that image.';
+
+  @override
+  String get marketWatchImport => 'Import from Steam';
+
+  @override
+  String get marketWatchImportEmpty =>
+      'No importable products in the Steam watchlist.';
+
+  @override
+  String get marketDepth => 'Order book & sales';
+
+  @override
+  String get marketBid => 'Highest bid';
+
+  @override
+  String get marketContents => 'Contents';
+
+  @override
+  String get marketOffers => 'First 20 listings · Steam currency';
+
+  @override
+  String get marketWear => 'Wear';
+
+  @override
+  String get marketBuyOrders => 'Buy orders';
+
+  @override
+  String get marketNoOrders => 'No active buy orders';
+
+  @override
+  String get marketTransactions => 'Market history';
+
+  @override
+  String get marketDiscardChange => 'Withdraw price change';
+
+  @override
+  String get marketDiscardHint =>
+      'Withdraw only the pending price change? The original listing stays on sale.';
+
+  @override
+  String get marketDiscarded => 'Price change withdrawn.';
+
+  @override
+  String get marketDifference => 'Difference vs lowest ask';
+
+  @override
+  String get marketRepricePending => 'Pending price change';
+
+  @override
+  String get marketFeesUnavailable =>
+      'Steam fee information is unavailable. The buyer price cannot be calculated.';
+
+  @override
+  String get marketInexactPrice =>
+      'This price does not match Steam’s pricing rules. Try a different amount.';
+
+  @override
+  String get marketSteamFee => 'Steam fee';
+
+  @override
+  String get marketPublisherFee => 'Game fee';
+
+  @override
+  String get marketAutoConfirmInfo =>
+      'Only matching listing IDs are approved. Confirm other listings manually.';
+
+  @override
+  String get marketWatchSave => 'Save search';
+
+  @override
+  String get marketWatchQueries => 'Saved searches';
+
+  @override
+  String get marketWatchEdit => 'Edit favorite';
+
+  @override
+  String get marketWatchAlias => 'Display name';
+
+  @override
+  String get marketWatchGroup => 'Group';
+
+  @override
+  String get marketWatchGroups => 'All groups';
+
+  @override
+  String get marketWatchUngrouped => 'Ungrouped';
+
+  @override
+  String get marketWatchReorder => 'Drag to reorder';
+
+  @override
+  String get marketWatchFilters => 'Filter and sort';
+
+  @override
+  String get marketWatchSort => 'Sort by';
+
+  @override
+  String get marketWatchDefault => 'Steam order';
+
+  @override
+  String get marketWatchMin => 'Minimum price';
+
+  @override
+  String get marketWatchMax => 'Maximum price';
+
+  @override
+  String get marketWatchPriceAsc => 'Price ↑';
+
+  @override
+  String get marketWatchPriceDesc => 'Price ↓';
+
+  @override
+  String get marketWatchRangeError => 'Check the price range.';
+
+  @override
+  String get marketWatchScope =>
+      'Applies to loaded results. Prices are checked as items become visible.';
+
+  @override
+  String get marketWatchTrendUp => 'Largest rise';
+
+  @override
+  String get marketWatchTrendDown => 'Largest drop';
+
+  @override
+  String get marketWatchTrendNote =>
+      'Change since the previous quote on this screen. Items with fewer than two quotes appear last.';
 }

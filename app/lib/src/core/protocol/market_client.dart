@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../services/debug_log.dart';
 import '../../services/steam_api_client.dart';
 import '../json_coerce.dart';
+import '../market_fees.dart';
 import '../models/market_search.dart';
 import '../models/steam_guard_account.dart';
 import '../models/steam_item.dart';
@@ -12,12 +13,39 @@ import 'community_session.dart';
 class SellResult {
   final bool success;
   final bool requiresConfirmation;
+  final String? mobileListingId;
   final String? message;
   const SellResult({
     required this.success,
     this.requiresConfirmation = false,
+    this.mobileListingId,
     this.message,
   });
+
+  /// The inventory sell dialog sends type 3 and the returned listingid to
+  /// Steam Guard only for a successful sale explicitly requiring mobile auth.
+  factory SellResult.fromJson(Map<String, dynamic> json) {
+    bool yes(Object? value) => value == true || value == 1 || value == '1';
+    final success = yes(json['success']);
+    final requires = yes(json['requires_confirmation']);
+    final mobile = yes(json['needs_mobile_confirmation']);
+    final possibleEmail =
+        !const [null, false, 0, '0'].contains(json['needs_email_confirmation']);
+    final id = '${json['listingid']}';
+    return SellResult(
+      success: success,
+      requiresConfirmation: requires || mobile || possibleEmail,
+      mobileListingId:
+          success && requires && mobile && !possibleEmail && validId(id)
+          ? id
+          : null,
+      message: json['message']?.toString(),
+    );
+  }
+
+  static bool validId(String value) =>
+      RegExp(r'^[1-9][0-9]{0,19}$').hasMatch(value) &&
+      (value.length < 20 || value.compareTo('18446744073709551615') <= 0);
 }
 
 enum ListingPriceResult {
@@ -171,6 +199,26 @@ class MarketClient {
     return MarketPrice.fromJson(json);
   }
 
+  /// Like Steam's inventory sell dialog, ask for the game's rates and caps
+  /// using the signed-in wallet, then verify the currency on both fees.
+  Future<MarketFees> feeStructure(
+    SteamGuardAccount account,
+    int appid,
+    WalletInfo wallet,
+  ) async {
+    if (!wallet.hasMarketRounding || appid <= 0) {
+      throw const FormatException('Steam market wallet unavailable.');
+    }
+    const path = '/market/ajaxfeestructure/';
+    final json = await api.communityGetJson(path, {
+      'appid': '$appid',
+    }, cookies: communityCookies(account));
+    if (json['needauth'] == true || json['needsauth'] == true) {
+      throw CommunityAuthException(401, path);
+    }
+    return MarketFees.fromJson(wallet, json);
+  }
+
   /// Lists [item] for sale. [priceReceive] is the amount the seller receives, in
   /// the wallet's minor units. On success Steam usually needs a mobile
   /// confirmation to finalize the listing.
@@ -194,19 +242,15 @@ class MarketClient {
       cookies: communityCookies(account, sessionId: sid),
       referer: _inventoryReferer(account),
     );
-    final ok = json['success'] == true;
-    final needsConf =
-        json['requires_confirmation'] == 1 ||
-        json['needs_mobile_confirmation'] == true;
+    if (json['needauth'] == true || json['needsauth'] == true) {
+      throw CommunityAuthException(401, '/market/sellitem/');
+    }
+    final result = SellResult.fromJson(json);
     dlog(
       'sellitem ${item.marketHashName} price=$priceReceive '
-      '-> success=$ok conf=$needsConf',
+      '-> success=${result.success} conf=${result.requiresConfirmation}',
     );
-    return SellResult(
-      success: ok,
-      requiresConfirmation: needsConf,
-      message: json['message'] as String?,
-    );
+    return result;
   }
 
   /// The account's listings, including held and unconfirmed ones. Steam sends

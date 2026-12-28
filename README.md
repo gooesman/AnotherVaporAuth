@@ -93,6 +93,21 @@ load quotes; hidden favorites do not make background price requests.
 The optional overview card previews up to four favorites in the same currency,
 with a shortcut to the complete list. New preview cards are off by default.
 
+Save a filtered search to run it again, give a favorite an alias or group, or
+drag entries to reorder them. Price filters cover loaded results. Rise and fall
+compare two observed quotes for the same currency on this screen.
+
+In item details, select **Order book & sales** to request bids, asks and the
+last 60 available median price samples. Steam supplies the currency for these
+figures. For supported items you can also view case contents or inspect the first
+20 listings, including CS2 wear and accessories, and star a specific listing.
+Steam watchlist import merges recognizable products with your favorites.
+
+Under **My Listings**, use the menu to see buy orders or open Steam's market
+history. Editing a listing calculates the buyer total and seller proceeds with
+Steam's fee rules. A price change can require another confirmation. Withdrawing
+the change leaves the original listing in place.
+
 Searches are explicit, results are paged, and recent quotes are cached. The app
 does not continuously poll prices or convert an unverified USD search result into
 a CNY label. If Steam limits requests or a quote is unavailable, it shows the

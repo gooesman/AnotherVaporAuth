@@ -23,6 +23,7 @@ import 'dart:typed_data';
 import 'package:collection/collection.dart'
     show IterableExtension, ListEquality;
 
+import '../../core/models/market_search.dart';
 import '../../core/models/steam_guard_account.dart';
 import '../../core/sync/sync_payload.dart';
 import '../../core/sync/sync_planner.dart';

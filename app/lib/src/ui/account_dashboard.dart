@@ -195,6 +195,18 @@ class _AccountDashboardState extends ConsumerState<AccountDashboard>
     child: LinearProgressIndicator(key: ValueKey('dashboard-$section-loading')),
   );
 
+  Widget _checkedAt(AppLocalizations l, DashboardValue<Object?> section) {
+    final time = TimeOfDay.fromDateTime(
+      section.checkedAt!.toLocal(),
+    ).format(context);
+    return Text(
+      section.failed
+          ? l.dashboardCachedAt(time)
+          : l.steamConnectionCheckedAt(time),
+      style: Theme.of(context).textTheme.bodySmall,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -216,7 +228,7 @@ class _AccountDashboardState extends ConsumerState<AccountDashboard>
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (sections.contains('wallet'))
+          if (sections.contains('wallet')) ...[
             Row(
               children: [
                 const Icon(Icons.account_balance_wallet_outlined, size: 18),
@@ -234,6 +246,9 @@ class _AccountDashboardState extends ConsumerState<AccountDashboard>
                 ),
               ],
             ),
+            if (balance != null && (_walletFailed || _data.wallet.loading))
+              _checkedAt(l, _data.wallet),
+          ],
           Wrap(
             alignment: WrapAlignment.center,
             spacing: 8,
@@ -451,7 +466,10 @@ class _AccountDashboardState extends ConsumerState<AccountDashboard>
             '${l.dashboardPendingBalance}: ${formatSteamMoney(_wallet!.delayedBalance!, _wallet!.currency)}',
           ),
         ],
-        if (_walletFailed && !_needsLogin) Text(l.dashboardFetchFailed),
+        if (_wallet?.balance != null)
+          _checkedAt(l, _data.wallet)
+        else if (_walletFailed && !_needsLogin)
+          Text(l.dashboardFetchFailed),
       ],
     ),
   );
@@ -477,6 +495,7 @@ class _AccountDashboardState extends ConsumerState<AccountDashboard>
         ),
         if (_data.listings.loading) _progress('listings'),
         if (_listings != null) ...[
+          _checkedAt(l, _data.listings),
           Wrap(
             spacing: 8,
             runSpacing: 8,

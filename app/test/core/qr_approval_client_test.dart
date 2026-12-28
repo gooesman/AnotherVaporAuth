@@ -17,6 +17,7 @@ class _FakeApi extends SteamApiClient {
   final List<ProtoReader> responses;
   bool called = false;
   String? lastAccessToken;
+  late ProtoWriter lastRequest;
   _FakeApi(this.responses);
 
   @override
@@ -30,6 +31,7 @@ class _FakeApi extends SteamApiClient {
   }) async {
     called = true;
     lastAccessToken = accessToken;
+    lastRequest = request;
     return responses.removeAt(0);
   }
 }
@@ -296,6 +298,42 @@ void main() {
         expect(ok, isTrue);
         expect(api.called, isTrue);
         expect(api.lastAccessToken, 'atok');
+        expect(ProtoReader(api.lastRequest.toBytes()).parse()[6]?.varint, 1);
+      },
+    );
+
+    for (final remember in [true, false]) {
+      test(
+        'scanned QR sends explicit persistence for remember=$remember',
+        () async {
+          final api = _FakeApi([ProtoReader(Uint8List(0))]);
+          await QrApprovalClient(api).respond(
+            _account(accessToken: 'atok'),
+            const QrChallenge(1, 123),
+            approve: true,
+            rememberPassword: remember,
+          );
+          final request = ProtoReader(api.lastRequest.toBytes()).parse();
+          expect(request[5]?.asBool, isTrue);
+          expect(request[6]?.varint, remember ? 1 : 0);
+        },
+      );
+    }
+
+    test(
+      'denial keeps the selected persistence independent of confirm',
+      () async {
+        final api = _FakeApi([ProtoReader(Uint8List(0))]);
+        await QrApprovalClient(api).respondToSession(
+          _account(accessToken: 'atok'),
+          version: 1,
+          clientId: 123,
+          approve: false,
+          rememberPassword: false,
+        );
+        final request = ProtoReader(api.lastRequest.toBytes()).parse();
+        expect(request[5]?.asBool, isFalse);
+        expect(request[6]?.varint, 0);
       },
     );
   });

@@ -1,3 +1,74 @@
+enum MarketSearchSort { steam, priceAsc, priceDesc, rise, drop }
+
+typedef MarketSearchFilter = ({int? min, int? max, MarketSearchSort sort});
+const defaultMarketFilter = (
+  min: null,
+  max: null,
+  sort: MarketSearchSort.steam,
+);
+
+typedef SavedMarketSearch = ({
+  String query,
+  int? appid,
+  int currency,
+  MarketSearchFilter filter,
+});
+
+SavedMarketSearch parseSavedMarketSearch(Map json) {
+  final query = json['query'];
+  final appid = json['appid'];
+  final currency = json['currency'];
+  final sort = MarketSearchSort.values
+      .where((value) => value.name == json['sort'])
+      .firstOrNull;
+  int? bound(String key) {
+    final amount = json[key];
+    if (amount == null) return null;
+    if (amount is! int || amount < 0 || amount > 0x7fffffff) {
+      throw const FormatException('Invalid market search price');
+    }
+    return amount;
+  }
+
+  final min = bound('min');
+  final max = bound('max');
+  if (query is! String ||
+      query.trim().isEmpty ||
+      query.length > 512 ||
+      RegExp(r'[\x00-\x1f\x7f]').hasMatch(query) ||
+      (appid != null && (appid is! int || appid <= 0 || appid > 0x7fffffff)) ||
+      currency is! int ||
+      currency < 1 ||
+      currency > 32 ||
+      sort == null ||
+      (min != null && max != null && min > max)) {
+    throw const FormatException('Invalid saved market search');
+  }
+  return (
+    query: query.trim(),
+    appid: appid as int?,
+    currency: currency,
+    filter: (min: min, max: max, sort: sort),
+  );
+}
+
+/// Parse a localized priceoverview amount in Steam's hundredths. The search
+/// endpoint's currency-less price must never be passed here.
+int? marketQuoteMinor(String? text) {
+  if (text == null) return null;
+  final amount = RegExp(
+    r"^[^\d+-]*(\d+(?:[.,\s'’]\d+)*)[^\d+-]*$",
+  ).firstMatch(text)?[1];
+  if (amount == null) return null;
+  final parts = RegExp(
+    r"^(\d{1,3}(?:([.,\s'’])\d{3})(?:\2\d{3})*|\d+)(?:([.,])(\d{1,2}))?$",
+  ).firstMatch(amount);
+  if (parts == null || parts[2] != null && parts[2] == parts[3]) return null;
+  final whole = parts[1]!.replaceAll(RegExp(r'\D'), '');
+  final fraction = (parts[4] ?? '').padRight(2, '0');
+  return int.tryParse('$whole$fraction');
+}
+
 /// One public Community Market search result. The quoted price is Steam's
 /// current lowest listing, not a completed sale or a guaranteed purchase price.
 class MarketSearchItem {

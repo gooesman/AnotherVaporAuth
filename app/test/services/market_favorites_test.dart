@@ -44,6 +44,121 @@ class _MemoryStore extends MarketFavoritesStore {
 }
 
 void main() {
+  const search = (
+    query: '红线',
+    appid: 730,
+    currency: 23,
+    filter: (min: 25, max: 500, sort: MarketSearchSort.priceAsc),
+  );
+  const info = (alias: 'Weekend', group: 'Rifles');
+
+  test(
+    'saved conditions and renamed groups round-trip without duplicate queries',
+    () async {
+      final store = _MemoryStore();
+      final container = ProviderContainer(
+        overrides: [marketFavoritesStoreProvider.overrideWithValue(store)],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(marketFavoritesProvider.notifier);
+      await notifier.toggle(_item);
+      await notifier.saveSearch(search, info);
+      await notifier.saveSearch(search, (alias: '', group: 'Watch'));
+      await notifier.edit(_item.favoriteKey, info);
+      await notifier.setCurrency(1);
+      final exported = await notifier.exportForSync();
+      final imported = MarketFavorites.fromJson(
+        jsonDecode(jsonEncode(exported)),
+      );
+      expect(imported.currency, 1);
+      expect(imported.searches, [search]);
+      expect(imported.info[search], (alias: '', group: 'Watch'));
+      expect(imported.info[_item.favoriteKey], info);
+      expect(imported.items.single.priceText, isNull);
+      await notifier.removeSearch(search);
+      expect(store.value.info.containsKey(search), isFalse);
+      expect(store.value.toJson(), isNot(contains('searches')));
+    },
+  );
+
+  test(
+    'pinning adds the product, watchlist import and group reorder preserve metadata',
+    () async {
+      final store = _MemoryStore();
+      final container = ProviderContainer(
+        overrides: [marketFavoritesStoreProvider.overrideWithValue(store)],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(marketFavoritesProvider.notifier);
+      const middle = MarketSearchItem(
+        appid: 440,
+        marketHashName: 'Key',
+        name: 'Key',
+      );
+      const end = MarketSearchItem(
+        appid: 730,
+        marketHashName: 'End',
+        name: 'End',
+      );
+      const incoming = MarketSearchItem(
+        appid: 730,
+        marketHashName: 'AK-47 | Test',
+        name: 'Foreign title',
+      );
+      await notifier.togglePin(_item, '18446744073709551615');
+      await notifier.edit(_item.favoriteKey, info);
+      await notifier.importItems([middle, incoming, middle, end]);
+      await notifier.reorder([_item.favoriteKey, end.favoriteKey], 0, 1);
+      final saved = MarketFavorites.fromJson(await notifier.exportForSync());
+      expect(saved.items.map((item) => item.name), ['End', 'Key', _item.name]);
+      expect(saved.info[_item.favoriteKey], info);
+      expect(saved.isPinned(_item, '18446744073709551615'), isTrue);
+      await notifier.togglePin(_item, '18446744073709551615');
+      expect(store.value.pins, isEmpty);
+      expect(store.value.contains(_item), isTrue);
+      await notifier.togglePin(_item, '123');
+      await notifier.toggle(_item);
+      expect(store.value.pins, isEmpty);
+      expect(store.value.info, isEmpty);
+    },
+  );
+
+  test(
+    'malformed search, group and listing data cannot enter a synced watchlist',
+    () {
+      final raw = const MarketFavorites(
+        items: [_item],
+        searches: [search],
+      ).toJson();
+      final query = (raw['searches'] as List).single as Map;
+      for (final invalid in [
+        {'appid': 0},
+        {'currency': 33},
+        {'sort': 'unknown'},
+        {'query': '  '},
+        {'query': 'a\nb'},
+        {'min': -1},
+        {'max': 10},
+        {'min': 0.5},
+        {'group': 1},
+      ]) {
+        expect(
+          () => MarketFavorites.fromJson({
+            ...raw,
+            'searches': [
+              {...query, ...invalid},
+            ],
+          }),
+          throwsFormatException,
+        );
+      }
+      for (final id in ['0', '001', '18446744073709551616', 'url', 23]) {
+        (raw['items'] as List).single['listing_ids'] = [id];
+        expect(() => MarketFavorites.fromJson(raw), throwsFormatException);
+      }
+    },
+  );
+
   test(
     'favorites and currency survive restart without price or listing cache',
     () async {

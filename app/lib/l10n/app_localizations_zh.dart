@@ -3427,6 +3427,140 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get syncPartialRetry => '已完成的项目会保留，可重试未完成的项目。';
+
+  @override
+  String dashboardCachedAt(String time) {
+    return '刷新失败，显示 $time 的缓存数据。';
+  }
+
+  @override
+  String get approveRememberPassword => '在此设备上记住我的密码';
+
+  @override
+  String get approvePickImage => '从相册选择二维码图片';
+
+  @override
+  String get approveNoQrInImage => '图片中未识别到二维码。';
+
+  @override
+  String get marketWatchImport => '从 Steam 导入商品';
+
+  @override
+  String get marketWatchImportEmpty => 'Steam 关注列表中没有可导入的商品。';
+
+  @override
+  String get marketDepth => '买卖盘与成交走势';
+
+  @override
+  String get marketBid => '最高求购';
+
+  @override
+  String get marketContents => '可开出物品';
+
+  @override
+  String get marketOffers => '前 20 条挂单 · Steam 返回币种';
+
+  @override
+  String get marketWear => '磨损';
+
+  @override
+  String get marketBuyOrders => '我的求购';
+
+  @override
+  String get marketNoOrders => '暂无求购订单';
+
+  @override
+  String get marketTransactions => '市场交易记录';
+
+  @override
+  String get marketDiscardChange => '撤回改价';
+
+  @override
+  String get marketDiscardHint => '只撤回待确认的改价申请，原挂单继续在售。确定撤回吗？';
+
+  @override
+  String get marketDiscarded => '已撤回改价申请。';
+
+  @override
+  String get marketDifference => '与最低在售的差额';
+
+  @override
+  String get marketRepricePending => '改价待确认';
+
+  @override
+  String get marketFeesUnavailable => '未能获取 Steam 手续费，暂时无法计算买家支付价。';
+
+  @override
+  String get marketInexactPrice => '该价格不符合 Steam 定价规则，请调整金额。';
+
+  @override
+  String get marketSteamFee => 'Steam 手续费';
+
+  @override
+  String get marketPublisherFee => '游戏手续费';
+
+  @override
+  String get marketAutoConfirmInfo => '仅自动确认与本次上架编号精确匹配的项目，其余请手动确认。';
+
+  @override
+  String get marketWatchSave => '收藏搜索';
+
+  @override
+  String get marketWatchQueries => '已收藏的搜索';
+
+  @override
+  String get marketWatchEdit => '编辑收藏';
+
+  @override
+  String get marketWatchAlias => '显示名称';
+
+  @override
+  String get marketWatchGroup => '分组';
+
+  @override
+  String get marketWatchGroups => '全部分组';
+
+  @override
+  String get marketWatchUngrouped => '未分组';
+
+  @override
+  String get marketWatchReorder => '拖动排序';
+
+  @override
+  String get marketWatchFilters => '筛选与排序';
+
+  @override
+  String get marketWatchSort => '排序方式';
+
+  @override
+  String get marketWatchDefault => 'Steam 默认顺序';
+
+  @override
+  String get marketWatchMin => '最低价下限';
+
+  @override
+  String get marketWatchMax => '最低价上限';
+
+  @override
+  String get marketWatchPriceAsc => '价格从低到高';
+
+  @override
+  String get marketWatchPriceDesc => '价格从高到低';
+
+  @override
+  String get marketWatchRangeError => '请检查价格区间。';
+
+  @override
+  String get marketWatchScope => '仅筛选和排序已加载的结果，商品显示时再查价。';
+
+  @override
+  String get marketWatchTrendUp => '涨幅优先';
+
+  @override
+  String get marketWatchTrendDown => '跌幅优先';
+
+  @override
+  String get marketWatchTrendNote => '涨跌幅对比本页面上一次同币种报价。报价不足两次的商品排在最后。';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -6859,4 +6993,138 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get syncPartialRetry => '已完成的項目會保留，可重試未完成的項目。';
+
+  @override
+  String dashboardCachedAt(String time) {
+    return '重新整理失敗，顯示 $time 的快取資料。';
+  }
+
+  @override
+  String get approveRememberPassword => '在此裝置上記住我的密碼';
+
+  @override
+  String get approvePickImage => '從相簿選擇 QR Code 圖片';
+
+  @override
+  String get approveNoQrInImage => '圖片中未識別到 QR Code。';
+
+  @override
+  String get marketWatchImport => '從 Steam 匯入商品';
+
+  @override
+  String get marketWatchImportEmpty => 'Steam 追蹤清單中沒有可匯入的商品。';
+
+  @override
+  String get marketDepth => '買賣盤與成交走勢';
+
+  @override
+  String get marketBid => '最高求購';
+
+  @override
+  String get marketContents => '可開出物品';
+
+  @override
+  String get marketOffers => '前 20 筆掛單 · Steam 回傳幣別';
+
+  @override
+  String get marketWear => '磨損';
+
+  @override
+  String get marketBuyOrders => '我的求購';
+
+  @override
+  String get marketNoOrders => '暫無求購訂單';
+
+  @override
+  String get marketTransactions => '市集交易記錄';
+
+  @override
+  String get marketDiscardChange => '撤回改價';
+
+  @override
+  String get marketDiscardHint => '只撤回待確認的改價申請，原掛單繼續販售。確定撤回嗎？';
+
+  @override
+  String get marketDiscarded => '已撤回改價申請。';
+
+  @override
+  String get marketDifference => '與最低售價的差額';
+
+  @override
+  String get marketRepricePending => '改價待確認';
+
+  @override
+  String get marketFeesUnavailable => '無法取得 Steam 手續費，暫時無法計算買家支付金額。';
+
+  @override
+  String get marketInexactPrice => '此價格不符合 Steam 定價規則，請調整金額。';
+
+  @override
+  String get marketSteamFee => 'Steam 手續費';
+
+  @override
+  String get marketPublisherFee => '遊戲手續費';
+
+  @override
+  String get marketAutoConfirmInfo => '僅自動確認與本次上架編號完全相符的項目，其餘請手動確認。';
+
+  @override
+  String get marketWatchSave => '收藏搜尋';
+
+  @override
+  String get marketWatchQueries => '已收藏的搜尋';
+
+  @override
+  String get marketWatchEdit => '編輯收藏';
+
+  @override
+  String get marketWatchAlias => '顯示名稱';
+
+  @override
+  String get marketWatchGroup => '分組';
+
+  @override
+  String get marketWatchGroups => '全部分組';
+
+  @override
+  String get marketWatchUngrouped => '未分組';
+
+  @override
+  String get marketWatchReorder => '拖曳排序';
+
+  @override
+  String get marketWatchFilters => '篩選與排序';
+
+  @override
+  String get marketWatchSort => '排序方式';
+
+  @override
+  String get marketWatchDefault => 'Steam 預設順序';
+
+  @override
+  String get marketWatchMin => '最低價下限';
+
+  @override
+  String get marketWatchMax => '最低價上限';
+
+  @override
+  String get marketWatchPriceAsc => '價格從低到高';
+
+  @override
+  String get marketWatchPriceDesc => '價格從高到低';
+
+  @override
+  String get marketWatchRangeError => '請檢查價格範圍。';
+
+  @override
+  String get marketWatchScope => '僅篩選和排序已載入的結果，商品顯示時再查價。';
+
+  @override
+  String get marketWatchTrendUp => '漲幅優先';
+
+  @override
+  String get marketWatchTrendDown => '跌幅優先';
+
+  @override
+  String get marketWatchTrendNote => '漲跌幅對比本頁面上一次同幣別報價。報價不足兩次的商品排在最後。';
 }
