@@ -1553,6 +1553,15 @@ class AppLocalizationsRu extends AppLocalizations {
   String get marketNoListings => 'Активных лотов нет.';
 
   @override
+  String get marketListingsIncomplete =>
+      'Steam ограничил число запросов. Показаны только загруженные лоты. Управлять ими можно будет после обновления списка.';
+
+  @override
+  String marketListingsRetryIn(int seconds) {
+    return 'Повторить через $seconds с';
+  }
+
+  @override
   String get marketFeeNote =>
       'Комиссии Steam и игры добавляются сверх суммы, которую получите вы.';
 

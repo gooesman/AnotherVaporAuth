@@ -434,6 +434,15 @@
   "marketCancel": "Angebot zurückziehen",
   "marketCancelled": "Angebot zurückgezogen.",
   "marketNoListings": "Keine aktiven Angebote.",
+  "marketListingsIncomplete": "Steam begrenzt die Anzahl der Anfragen. Nur bereits geladene Angebote werden angezeigt. Du kannst sie wieder verwalten, sobald die Liste aktualisiert ist.",
+  "marketListingsRetryIn": "In {seconds} s erneut versuchen",
+  "@marketListingsRetryIn": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "marketFeeNote": "Steam- und Spielgebühren kommen auf deinen Auszahlungsbetrag obendrauf.",
   "aboutLicenses": "Open-Source-Lizenzen",
   "aboutCredits": "Danksagungen",

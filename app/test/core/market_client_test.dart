@@ -81,7 +81,7 @@ MarketClient _listingsClient(
         },
       ),
     );
-  return MarketClient(SteamApiClient(dio: dio));
+  return MarketClient(SteamApiClient(dio: dio), listingInterval: Duration.zero);
 }
 
 SteamGuardAccount _account() => SteamGuardAccount(
@@ -416,15 +416,14 @@ void main() {
         final qp = jsonDecode(r.queryParameters['qp']);
         return (qp[2]['category'], qp[0]);
       }).toList();
-      expect(pages.take(2), [('active', 0), ('active', 2)]);
-      expect(
-        pages.skip(2).take(2),
-        unorderedEquals([('onhold', 0), ('pendingconfirmation', 0)]),
-      );
-      expect(
-        pages.skip(4),
-        unorderedEquals([('onhold', 1), ('pendingconfirmation', 1)]),
-      );
+      expect(pages, [
+        ('active', 0),
+        ('active', 2),
+        ('onhold', 0),
+        ('onhold', 1),
+        ('pendingconfirmation', 0),
+        ('pendingconfirmation', 1),
+      ]);
     });
 
     test('reads legacy action pages with rgListings and bMore', () async {
@@ -503,18 +502,25 @@ void main() {
       expect(requests, hasLength(1));
     });
 
-    test('a rate limit in a later category fails the entire read', () async {
-      final client = _listingsClient({
-        ('active', 0): _page([_row('1')]),
-        ('pendingconfirmation', 0): {'eResult': 84, 'rgItems': [], 'cTotal': 0},
-      });
-      await expectLater(
-        client.myListings(_account()),
-        throwsA(
-          isA<SteamApiException>().having((e) => e.eresult, 'rate limit', 84),
-        ),
-      );
-    });
+    test(
+      'throttling keeps completed categories read-only and stops the queue',
+      () async {
+        final requests = <RequestOptions>[];
+        final client = _listingsClient({
+          ('active', 0): _page([_row('1')]),
+          ('onhold', 0): {'eResult': 84, 'rgItems': [], 'cTotal': 0},
+        }, requests: requests);
+        await expectLater(
+          client.myListings(_account()),
+          throwsA(
+            isA<ListingsRateLimit>()
+                .having((e) => e.eresult, 'rate limit', 84)
+                .having((e) => e.partial.single.listingId, 'active row', '1'),
+          ),
+        );
+        expect(requests, hasLength(2));
+      },
+    );
 
     test('soft failures and malformed pages cannot look empty', () async {
       for (final data in [

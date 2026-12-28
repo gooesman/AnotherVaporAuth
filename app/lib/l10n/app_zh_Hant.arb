@@ -435,6 +435,15 @@
   "marketCancel": "取消上架",
   "marketCancelled": "已取消上架。",
   "marketNoListings": "沒有上架中的商品。",
+  "marketListingsIncomplete": "Steam 限制了請求次數，目前僅顯示已載入的上架商品。清單更新前暫時無法操作。",
+  "marketListingsRetryIn": "{seconds} 秒後可重試",
+  "@marketListingsRetryIn": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "marketFeeNote": "Steam 與遊戲的手續費會加在你實得的金額之上。",
   "aboutLicenses": "開源授權",
   "aboutCredits": "致謝",

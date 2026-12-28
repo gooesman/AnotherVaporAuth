@@ -434,6 +434,15 @@
   "marketCancel": "Retirar de la venta",
   "marketCancelled": "Anuncio retirado.",
   "marketNoListings": "No hay anuncios activos.",
+  "marketListingsIncomplete": "Steam está limitando las solicitudes. Solo se muestran los anuncios ya cargados. Podrás gestionarlos cuando se actualice la lista.",
+  "marketListingsRetryIn": "Reintentar en {seconds} s",
+  "@marketListingsRetryIn": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "marketFeeNote": "Las comisiones de Steam y del juego se suman a lo que recibes tú.",
   "aboutLicenses": "Licencias de código abierto",
   "aboutCredits": "Créditos",

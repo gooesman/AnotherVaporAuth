@@ -30,8 +30,9 @@ class _AutoLogin extends AutoLogin {
   @override
   Future<AutoLoginOutcome> ensureSession(SteamGuardAccount account) async {
     calls++;
-    if (pending != null) return pending!;
-    return AutoLoginOutcome.ok;
+    final result = pending == null ? AutoLoginOutcome.ok : await pending!;
+    if (result == AutoLoginOutcome.ok) account.session.accessToken = 'test';
+    return result;
   }
 }
 
@@ -482,6 +483,7 @@ void main() {
       'HTTP 429',
       '/market/actions',
       httpStatus: 429,
+      retryAfter: Duration.zero,
     );
     await tester.tap(find.text(l.commonRetry));
     await tester.pumpAndSettle();
@@ -492,6 +494,36 @@ void main() {
     expect(find.text('Active item'), findsOneWidget);
     expect(client.listingsCalls, 3);
   });
+
+  for (final cached in [false, true]) {
+    testWidgets('throttled listings are read-only (cached: $cached)', (
+      tester,
+    ) async {
+      final client = _Market();
+      final limited = ListingsRateLimit(
+        SteamApiException(84, 'rate limit', '/market/actions'),
+        cached ? [] : client.listings.take(1),
+      );
+      if (!cached) client.listingsError = limited;
+      final (_, _, l) = await _show(tester, marketClient: client);
+      if (cached) {
+        client.listingsError = limited;
+        await tester.tap(find.byTooltip(l.commonRefresh));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('Active item'), findsOneWidget);
+      expect(find.text(l.marketListingsIncomplete), findsOneWidget);
+      expect(find.text(l.marketCancelAll), findsNothing);
+      expect(find.byTooltip(l.marketCancel), findsNothing);
+      expect(find.byTooltip(l.marketReprice), findsNothing);
+      expect(find.text(l.commonRetry), findsNothing);
+      final calls = client.listingsCalls;
+      await tester.tap(find.byTooltip(l.commonRefresh));
+      await tester.pumpAndSettle();
+      expect(client.listingsCalls, calls);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('legacy initialTab one loads personal listings only', (
     tester,
@@ -603,7 +635,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(login.calls, 2);
+        expect(login.calls, initialTab == 0 ? 2 : 1);
         expect(inventory.overviewCalls, initialTab == 0 ? 1 : 0);
         expect(market.listingsCalls, initialTab == 1 ? 1 : 0);
         expect(tester.takeException(), isNull);

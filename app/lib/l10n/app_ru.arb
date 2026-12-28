@@ -434,6 +434,15 @@
   "marketCancel": "Снять лот",
   "marketCancelled": "Лот снят.",
   "marketNoListings": "Активных лотов нет.",
+  "marketListingsIncomplete": "Steam ограничил число запросов. Показаны только загруженные лоты. Управлять ими можно будет после обновления списка.",
+  "marketListingsRetryIn": "Повторить через {seconds} с",
+  "@marketListingsRetryIn": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "marketFeeNote": "Комиссии Steam и игры добавляются сверх суммы, которую получите вы.",
   "aboutLicenses": "Лицензии открытого ПО",
   "aboutCredits": "Благодарности",

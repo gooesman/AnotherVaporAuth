@@ -753,6 +753,15 @@
   "marketCancel": "撤销在售",
   "marketCancelled": "已撤销在售。",
   "marketNoListings": "暂无在售。",
+  "marketListingsIncomplete": "Steam 限流，仅显示已读取的挂单。列表更新前暂不可操作。",
+  "marketListingsRetryIn": "{seconds} 秒后可重试",
+  "@marketListingsRetryIn": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "marketFeeNote": "Steam + 游戏手续费会在你到手价基础上叠加给买家。",
   "aboutLicenses": "开源许可证",
   "aboutCredits": "致谢",

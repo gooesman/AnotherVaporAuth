@@ -105,6 +105,14 @@ class AccountDashboardLoader {
       _identity(lease.data.account) == _identity(account) &&
       lease.data._language == api.steamLanguage;
 
+  void invalidateListings(SteamGuardAccount account) {
+    for (final entry in _entries.values.toList()) {
+      if (entry._source == _source(account)) {
+        entry._invalidateListings();
+      }
+    }
+  }
+
   void retainAccounts(Iterable<SteamGuardAccount> accounts) {
     final identities = accounts.map(_identity).toSet();
     final previous = _entries.entries.toList();
@@ -178,6 +186,47 @@ class DashboardData extends ChangeNotifier {
   final (int, bool, String?, Object?) _source;
   final wallet = DashboardValue<WalletInfo>();
   final listings = DashboardValue<List<MarketListing>>();
+  Future<void>? _listingWork;
+  Object? _listingError;
+  ({DateTime start, Duration delay})? _limited;
+
+  void _invalidateListings() {
+    _cancel(listings);
+    listings._discard();
+    _listingError = listingCooldown == Duration.zero
+        ? null
+        : SteamApiException(84, 'Steam rate limit', '/market/actions');
+    notifyListeners();
+  }
+
+  Duration get listingCooldown {
+    final limit = _limited;
+    if (limit == null) return Duration.zero;
+    final remaining = limit.delay - _loader.now().difference(limit.start);
+    return remaining.isNegative ? Duration.zero : remaining;
+  }
+
+  /// Join the overview read. An explicit refresh only refreshes listings.
+  Future<List<MarketListing>> readListings({required bool force}) async {
+    // Let acquire's microtask run first, outside the route's build.
+    await Future<void>.value();
+    if (_cleared || _listingReaders == 0) {
+      throw const DashboardConnectionException();
+    }
+    if (force) _loadListings(force: true);
+    await _listingWork;
+    if (_cleared || _listingReaders == 0) {
+      throw const DashboardConnectionException();
+    }
+    if (_listingError case final error?) throw error;
+    return listings.value ?? (throw const DashboardConnectionException());
+  }
+
+  void _loadListings({required bool force}) {
+    if (listingCooldown > Duration.zero) return;
+    _load(listings, () => _loader.market.myListings(account), force: force);
+  }
+
   final friends = DashboardValue<List<SteamFriend>>();
   final inventory = DashboardValue<InventoryOverview>();
   int _walletReaders = 0, _listingReaders = 0;
@@ -214,7 +263,12 @@ class DashboardData extends ChangeNotifier {
     if (friends) _friendReaders--;
     if (inventory) _inventoryReaders--;
     if (_walletReaders == 0) _cancel(this.wallet);
-    if (_listingReaders == 0) _cancel(this.listings);
+    if (_listingReaders == 0 && this.listings.loading) {
+      // A route handoff can release the overview before the tab attaches.
+      scheduleMicrotask(() {
+        if (_listingReaders == 0) _cancel(this.listings);
+      });
+    }
     if (_friendReaders == 0) _cancel(this.friends);
     if (_inventoryReaders == 0) _cancel(this.inventory);
     if (_readers == 0) _sessionScope?.cancel();
@@ -231,6 +285,8 @@ class DashboardData extends ChangeNotifier {
 
   void _clear() {
     _cleared = true;
+    _listingError = null;
+    _listingWork = null;
     _cancel(wallet);
     _cancel(listings);
     _cancel(friends);
@@ -256,9 +312,7 @@ class DashboardData extends ChangeNotifier {
     if (_walletReaders > 0) {
       _load(wallet, () => _loader.inventory.wallet(account), force: force);
     }
-    if (_listingReaders > 0) {
-      _load(listings, () => _loader.market.myListings(account), force: force);
-    }
+    if (_listingReaders > 0) _loadListings(force: force);
     if (_friendReaders > 0) {
       _load(friends, () => _loader.friends.fetch(account), force: force);
     }
@@ -299,7 +353,7 @@ class DashboardData extends ChangeNotifier {
       ..failed = false
       ..needsLogin = false;
     notifyListeners();
-    unawaited(() async {
+    final work = () async {
       try {
         final value = await scope.run(() async {
           final token = account.session.accessToken;
@@ -320,12 +374,24 @@ class DashboardData extends ChangeNotifier {
           }
         });
         if (_cleared || section._scope != scope) return;
+        if (section == listings) _listingError = null;
         section._expiry?.cancel();
         section._expiry = null;
         section.value = value;
         section.checkedAt = _loader.now();
       } catch (error) {
         if (_cleared || section._scope != scope) return;
+        if (section == listings) {
+          _listingError =
+              error is SteamApiException || error is CommunityAuthException
+              ? error
+              : const DashboardConnectionException();
+          if (error is SteamApiException &&
+              (error.eresult == 84 || error.httpStatus == 429)) {
+            final delay = error.retryAfter ?? const Duration(seconds: 60);
+            _limited = (start: _loader.now(), delay: delay);
+          }
+        }
         section
           ..failed = true
           ..needsLogin = SessionManager.isAuthenticationError(error);
@@ -357,7 +423,8 @@ class DashboardData extends ChangeNotifier {
           notifyListeners();
         }
       }
-    }());
+    }();
+    if (section == listings) _listingWork = work;
   }
 
   Future<SessionRefreshOutcome>

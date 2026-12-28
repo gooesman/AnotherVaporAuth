@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:ava/l10n/app_localizations.dart';
@@ -19,6 +20,7 @@ import 'package:ava/src/services/storage_provider.dart';
 import 'package:ava/src/skins/skin_spec.dart';
 import 'package:ava/src/ui/account_dashboard.dart';
 import 'package:ava/src/ui/home_screen.dart';
+import 'package:ava/src/ui/market/market_screen.dart';
 import 'package:ava/src/ui/notifications/notifications_screen.dart';
 import 'package:ava/src/ui/widgets/pending_confirmation_badge.dart';
 import 'package:ava/src/ui/widgets/steam_image_provider.dart';
@@ -153,13 +155,17 @@ class _CountingInventory extends _PreviewInventory {
 
 class _CountingMarket extends _PreviewMarket {
   int listingReads = 0;
+  Future<void>? firstReadGate;
+  bool empty = false;
 
   @override
   Future<List<MarketListing>> myListings(
     SteamGuardAccount account, {
     int count = 100,
-  }) {
+  }) async {
     listingReads++;
+    if (listingReads == 1 && firstReadGate != null) await firstReadGate!;
+    if (empty) return const [];
     return super.myListings(account, count: count);
   }
 }
@@ -460,6 +466,77 @@ void main() {
         },
       );
     }
+  }
+
+  for (final pending in [false, true]) {
+    testWidgets(
+      'desktop View all shares ${pending ? 'in-flight' : 'loaded'} listings '
+      'and manual refresh fetches a new snapshot',
+      (tester) async {
+        tester.view.physicalSize = const Size(1400, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final account = homePreviewAccounts.first;
+        final read = pending ? Completer<void>() : null;
+        final market = _CountingMarket()..firstReadGate = read?.future;
+        await tester.pumpWidget(
+          dashboardHomePreviewApp(
+            variant: AvaThemeVariant.light,
+            accounts: [account],
+            market: market,
+          ),
+        );
+        await pumpDashboardHome(tester);
+        final l = AppLocalizations.of(tester.element(find.byType(HomeScreen)));
+        final card = find.byKey(const ValueKey('dashboard-layout-listings'));
+        final viewAll = find.descendant(
+          of: card,
+          matching: find.text(l.dashboardViewAll),
+        );
+        expect(market.listingReads, 1);
+        expect(
+          find.byKey(const ValueKey('dashboard-listings-loading')),
+          pending ? findsOneWidget : findsNothing,
+        );
+        const title = 'AK-47 | 演示物品';
+        if (!pending) {
+          expect(
+            find.descendant(of: card, matching: find.text(title)),
+            findsOneWidget,
+          );
+        }
+        await tester.ensureVisible(viewAll);
+        await tester.tap(viewAll);
+        await pumpDashboardHome(tester);
+        final screen = find.byType(MarketScreen);
+        expect(
+          tester.widget<MarketScreen>(screen).account.steamId,
+          account.steamId,
+        );
+        expect(market.listingReads, 1);
+        if (read != null) {
+          expect(find.text(title), findsNothing);
+          read.complete();
+          await pumpDashboardHome(tester);
+        }
+        expect(
+          find.descendant(of: screen, matching: find.text(title)),
+          findsOneWidget,
+        );
+        expect(find.text('${l.marketListingsAll} (3)'), findsOneWidget);
+        expect(market.listingReads, 1);
+
+        market.empty = true;
+        await tester.tap(find.byTooltip(l.commonRefresh));
+        await pumpDashboardHome(tester);
+        expect(market.listingReads, 2);
+        expect(find.text(l.marketNoListings), findsOneWidget);
+        expect(find.text(title), findsNothing);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+    );
   }
 
   testWidgets(

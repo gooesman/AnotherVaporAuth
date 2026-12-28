@@ -1447,6 +1447,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get marketNoListings => '暂无在售。';
 
   @override
+  String get marketListingsIncomplete => 'Steam 限流，仅显示已读取的挂单。列表更新前暂不可操作。';
+
+  @override
+  String marketListingsRetryIn(int seconds) {
+    return '$seconds 秒后可重试';
+  }
+
+  @override
   String get marketFeeNote => 'Steam + 游戏手续费会在你到手价基础上叠加给买家。';
 
   @override
@@ -5027,6 +5035,15 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get marketNoListings => '沒有上架中的商品。';
+
+  @override
+  String get marketListingsIncomplete =>
+      'Steam 限制了請求次數，目前僅顯示已載入的上架商品。清單更新前暫時無法操作。';
+
+  @override
+  String marketListingsRetryIn(int seconds) {
+    return '$seconds 秒後可重試';
+  }
 
   @override
   String get marketFeeNote => 'Steam 與遊戲的手續費會加在你實得的金額之上。';

@@ -86,6 +86,7 @@ SteamGuardAccount _account([int id = 1]) => SteamGuardAccount(
 (_Adapter, AccountDashboardLoader, SteamApiClient) _loader(
   FakeAsync clock, {
   int maxEntries = 16,
+  Duration listingInterval = Duration.zero,
   Future<void> Function(SteamGuardAccount)? persist,
 }) {
   final adapter = _Adapter();
@@ -100,7 +101,7 @@ SteamGuardAccount _account([int id = 1]) => SteamGuardAccount(
     adapter,
     AccountDashboardLoader(
       inventory: InventoryClient(api),
-      market: MarketClient(api),
+      market: MarketClient(api, listingInterval: listingInterval),
       api: api,
       persistSession: persist ?? (_) async {},
       now: () => DateTime(2026).add(clock.elapsed),
@@ -117,6 +118,91 @@ void _flush(FakeAsync clock) {
 }
 
 void main() {
+  test('closing during the gap cancels the next listing request', () {
+    fakeAsync((clock) {
+      const gap = Duration(milliseconds: 750);
+      final (adapter, loader, _) = _loader(clock, listingInterval: gap);
+      final lease = loader.acquire(_account(), wallet: false, listings: true);
+      _flush(clock);
+      expect(adapter.requests, hasLength(1));
+      clock.elapse(gap);
+      expect(adapter.requests, hasLength(2));
+      lease.release();
+      clock.elapse(gap);
+      expect(adapter.requests, hasLength(2));
+      loader.clear();
+    });
+  });
+
+  test(
+    'listing cooldown survives navigation and manual refresh, per account',
+    () {
+      fakeAsync((clock) {
+        final (adapter, loader, _) = _loader(clock);
+        final account = _account();
+        DashboardLease open() =>
+            loader.acquire(account, wallet: false, listings: true);
+        adapter.respond = (_) => ResponseBody.fromString(
+          '{}',
+          429,
+          headers: {
+            'retry-after': ['7'],
+          },
+        );
+        final first = open();
+        _flush(clock);
+        expect(first.data.listingCooldown, const Duration(seconds: 7));
+        first.release();
+        final second = open();
+        second.refresh();
+        clock.elapse(const Duration(seconds: 6));
+        second.refresh();
+        _flush(clock);
+        expect(adapter.requests, hasLength(1));
+        adapter.respond = _success;
+        final other = loader.acquire(
+          _account(2),
+          wallet: false,
+          listings: true,
+        );
+        _flush(clock);
+        expect(adapter.requests, hasLength(4));
+        expect(other.data.listings.value, isEmpty);
+        clock.elapse(const Duration(seconds: 1));
+        expect(adapter.requests, hasLength(4), reason: 'no automatic retry');
+        second.refresh();
+        _flush(clock);
+        expect(adapter.requests, hasLength(7));
+        expect(second.data.listings.failed, isFalse);
+        other.release();
+        second.release();
+        loader.clear();
+      });
+    },
+  );
+
+  test('a market write drops only this account’s listing snapshot', () {
+    fakeAsync((clock) {
+      final (adapter, loader, _) = _loader(clock);
+      final account = _account();
+      final home = loader.acquire(account, wallet: true, listings: true);
+      final other = loader.acquire(_account(2), wallet: false, listings: true);
+      _flush(clock);
+      expect(adapter.requests, hasLength(7));
+      loader.invalidateListings(account);
+      expect(home.data.wallet.value?.balance, 12345);
+      expect(home.data.listings.value, isNull);
+      expect(other.data.listings.value, isEmpty);
+      home.data.load();
+      _flush(clock);
+      expect(adapter.requests, hasLength(10));
+      expect(home.data.listings.value, isEmpty);
+      home.release();
+      other.release();
+      loader.clear();
+    });
+  });
+
   test('optional summaries stay idle until a reader enables each card', () {
     fakeAsync((clock) {
       final (adapter, loader, _) = _loader(clock);

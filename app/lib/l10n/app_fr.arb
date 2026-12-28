@@ -434,6 +434,15 @@
   "marketCancel": "Retirer la vente",
   "marketCancelled": "Vente retirée.",
   "marketNoListings": "Aucune vente en cours.",
+  "marketListingsIncomplete": "Steam limite les requêtes. Seules les offres déjà chargées sont affichées. Vous pourrez les gérer après la mise à jour de la liste.",
+  "marketListingsRetryIn": "Réessayer dans {seconds} s",
+  "@marketListingsRetryIn": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "marketFeeNote": "Les frais Steam + jeu s'ajoutent au montant que vous recevez.",
   "aboutLicenses": "Licences open source",
   "aboutCredits": "Remerciements",

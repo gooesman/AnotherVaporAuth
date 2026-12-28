@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../../services/debug_log.dart';
 import '../../services/steam_api_client.dart';
+import '../../services/steam_request_scope.dart';
 import '../json_coerce.dart';
 import '../market_fees.dart';
 import '../models/market_search.dart';
@@ -56,12 +57,30 @@ enum ListingPriceResult {
   unconfirmed,
 }
 
+/// A throttled listing snapshot is for display only, never a batch input.
+class ListingsRateLimit extends SteamApiException {
+  final List<MarketListing> partial;
+  ListingsRateLimit(SteamApiException cause, Iterable<MarketListing> rows)
+    : partial = List.unmodifiable(rows),
+      super(
+        84,
+        cause.message,
+        cause.method,
+        httpStatus: cause.httpStatus,
+        retryAfter: cause.retryAfter,
+      );
+}
+
 /// Steam Community Market operations for one account: price lookup, listing an
 /// item for sale, listing management. All writes are POST form bodies with a
 /// generated `sessionid` (sent as both a cookie and a form field) and a Referer.
 class MarketClient {
   final SteamApiClient api;
-  MarketClient(this.api);
+  final Duration listingInterval;
+  MarketClient(
+    this.api, {
+    this.listingInterval = const Duration(milliseconds: 750),
+  });
 
   String _inventoryReferer(SteamGuardAccount a) =>
       '${SteamApiClient.communityBase}/profiles/${a.steamId}/inventory';
@@ -253,8 +272,8 @@ class MarketClient {
     return result;
   }
 
-  /// Each category is paged independently. Fetch active first so an invalid
-  /// session or throttled request doesn't fan out into two more failures.
+  /// Space out starts, including paginated reads. A rate limit stops the
+  /// sequence before any other categories are sent.
   Future<List<MarketListing>> myListings(
     SteamGuardAccount account, {
     int count = 100,
@@ -262,24 +281,38 @@ class MarketClient {
     requireAccessToken(account);
     final cookies = communityCookies(account);
     final size = count.clamp(1, 100);
-    final active = await _listingCategory('active', size, cookies);
-    final other = await Future.wait([
-      _listingCategory('onhold', size, cookies),
-      _listingCategory('pendingconfirmation', size, cookies),
-    ]);
-    // A listing can change state between reads. Never offer repricing on an
-    // item also reported as held or awaiting confirmation.
-    return {...active, ...other.first, ...other.last}.values.toList();
+    final all = <String, MarketListing>{};
+    final started = Stopwatch();
+    try {
+      for (final category in ['active', 'onhold', 'pendingconfirmation']) {
+        // Later categories override duplicate active entries.
+        all.addAll(await _listingCategory(category, size, cookies, started));
+      }
+      return all.values.toList();
+    } on SteamApiException catch (error) {
+      if (error.eresult != 84 && error.httpStatus != 429) rethrow;
+      throw ListingsRateLimit(error, all.values);
+    }
   }
 
   Future<Map<String, MarketListing>> _listingCategory(
     String category,
     int size,
     Map<String, String> cookies,
+    Stopwatch started,
   ) async {
     const path = '/market/actions';
     final listings = <String, MarketListing>{};
     while (true) {
+      if (started.isRunning) {
+        final wait = listingInterval - started.elapsed;
+        if (wait > Duration.zero) await Future<void>.delayed(wait);
+        final cancelled = SteamRequestScope.currentCancelToken?.cancelError;
+        if (cancelled != null) throw cancelled;
+      }
+      started
+        ..reset()
+        ..start();
       final response = await api.communityGetJson(path, {
         'q': 'QueryMyListings',
         'qp': jsonEncode([

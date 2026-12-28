@@ -2717,6 +2717,18 @@ abstract class AppLocalizations {
   /// **'No active listings.'**
   String get marketNoListings;
 
+  /// No description provided for @marketListingsIncomplete.
+  ///
+  /// In en, this message translates to:
+  /// **'Steam is limiting requests. Only the listings already loaded are shown. You can manage them once the list updates.'**
+  String get marketListingsIncomplete;
+
+  /// No description provided for @marketListingsRetryIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry in {seconds}s'**
+  String marketListingsRetryIn(int seconds);
+
   /// No description provided for @marketFeeNote.
   ///
   /// In en, this message translates to:

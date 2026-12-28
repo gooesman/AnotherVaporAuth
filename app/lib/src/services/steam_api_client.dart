@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show HttpDate, HttpException;
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -257,7 +258,9 @@ class SteamApiClient {
     // Retain rate limiting even when Steam's JSON body omits eresult. Otherwise
     // a quote queue would mistake HTTP 429 for a missing price and keep going.
     if (status == 429) {
-      throw SteamApiException(84, 'HTTP 429', path, httpStatus: 429);
+      throw SteamApiException(84, 'HTTP 429', path,
+          httpStatus: 429,
+          retryAfter: _retryAfter(resp.headers['retry-after']?.singleOrNull));
     }
     if (status == 401 || status == 403) {
       dlog('  ✗ $path HTTP $status (stale session?)');
@@ -289,6 +292,23 @@ class SteamApiClient {
     dlog('  ✗ $path HTTP $status');
     throw SteamApiException(2 /* Fail */, 'HTTP $status', path,
         httpStatus: status);
+  }
+
+  static Duration? _retryAfter(String? header) {
+    final value = header?.trim();
+    if (value == null || value.isEmpty) return null;
+    if (RegExp(r'^[0-9]+$').hasMatch(value)) {
+      final seconds = int.tryParse(value);
+      const maxSeconds = 0x7fffffffffffffff ~/ Duration.microsecondsPerSecond;
+      if (seconds == null || seconds > maxSeconds) return null;
+      return Duration(seconds: seconds);
+    }
+    try {
+      final delay = HttpDate.parse(value).difference(DateTime.now().toUtc());
+      return delay.isNegative ? Duration.zero : delay;
+    } on HttpException {
+      return null;
+    }
   }
 
   /// Whether a redirect Location targets Steam's login page. Matched on the
@@ -593,7 +613,11 @@ class SteamApiException implements Exception {
   /// instead of string-matching 'HTTP 401' out of [message].
   final int? httpStatus;
 
-  SteamApiException(this.eresult, this.message, this.method, {this.httpStatus});
+  /// Server-provided delay for HTTP 429, when Retry-After is valid.
+  final Duration? retryAfter;
+
+  SteamApiException(this.eresult, this.message, this.method,
+      {this.httpStatus, this.retryAfter});
   @override
   String toString() => 'SteamApiException($method): $message (eresult=$eresult)';
 }

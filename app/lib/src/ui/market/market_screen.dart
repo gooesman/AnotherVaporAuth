@@ -14,11 +14,14 @@ import '../../core/models/steam_guard_account.dart';
 import '../../core/inventory_filter.dart';
 import '../../core/models/steam_item.dart';
 import '../../core/protocol/inventory_client.dart';
-import '../../core/protocol/market_client.dart' show ListingPriceResult;
+import '../../core/protocol/market_client.dart'
+    show ListingPriceResult, ListingsRateLimit;
 import '../../core/steam_currency.dart';
+import '../../services/account_dashboard_loader.dart';
 import '../../services/auto_login.dart';
 import '../../services/steam_api_client.dart'
     show CommunityAuthException, SteamApiException;
+import '../dashboard_loader_provider.dart';
 import '../pending/session_retry.dart';
 import '../widgets/inventory_item_icon.dart';
 import '../widgets/inventory_filter_bar.dart';
@@ -368,6 +371,7 @@ class _MarketScreenState extends ConsumerState<MarketScreen>
           TickerMode(
             enabled: _activeTab == 1,
             child: _MyListingsTab(
+              key: ObjectKey(widget.account),
               account: widget.account,
               active: _activeTab == 1,
               reload: _listingsReload,
@@ -834,6 +838,7 @@ class _MyListingsTab extends ConsumerStatefulWidget {
   /// Bumped by the parent (new listing created / appbar refresh) to reload.
   final int reload;
   const _MyListingsTab({
+    super.key,
     required this.account,
     required this.active,
     this.reload = 0,
@@ -846,6 +851,8 @@ class _MyListingsTab extends ConsumerStatefulWidget {
 class _MyListingsTabState extends ConsumerState<_MyListingsTab>
     with AutomaticKeepAliveClientMixin, SessionRetryState {
   Future<List<MarketListing>>? _future;
+  DashboardLease? _lease;
+  late final _loader = ref.read(accountDashboardLoaderProvider);
   int? _loadedReload;
   bool _loading = false;
   MarketListingState? _filter;
@@ -865,16 +872,32 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
   @override
   void didUpdateWidget(_MyListingsTab old) {
     super.didUpdateWidget(old);
+    if (!widget.active && old.active && _loading) {
+      _lease?.release();
+      _lease = null;
+      _loadedReload = null;
+    }
     if (widget.active && (_future == null || _loadedReload != widget.reload)) {
       _refresh();
     }
   }
 
+  @override
+  void dispose() {
+    _lease?.release();
+    super.dispose();
+  }
+
   Future<List<MarketListing>> _load() async {
-    final client = ref.read(marketClientProvider);
-    final outcome = await ref
-        .read(autoLoginProvider)
-        .ensureSession(widget.account);
+    final account = widget.account;
+    var outcome = AutoLoginOutcome.ok;
+    if (!account.session.hasAccessToken) {
+      final controller = ref.read(appControllerProvider.notifier);
+      outcome = await ref.read(autoLoginProvider).ensureSession(account);
+      if (outcome == AutoLoginOutcome.ok) {
+        await controller.persistSession(account);
+      }
+    }
     if (!mounted || !widget.active) {
       // A slow sign-in check must not start a private fetch after switching to
       // public search. A later activation retries instead of caching emptiness.
@@ -887,7 +910,13 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
     if (outcome != AutoLoginOutcome.ok) {
       throw CommunityAuthException(401, '/market/actions');
     }
-    final listings = await client.myListings(widget.account);
+    if (_lease == null || !_loader.matches(_lease!, account)) {
+      _lease?.release();
+      _lease = _loader.acquire(account, wallet: false, listings: true);
+    }
+    final listings = await _lease!.data.readListings(
+      force: _future != null || widget.reload != 0,
+    );
     if (mounted && _pendingPrices.isNotEmpty) {
       final remaining = {for (final row in listings) row.listingId: row};
       _pendingPrices.removeWhere((id, pending) {
@@ -902,6 +931,7 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
     if (!mounted || !widget.active || _loading || _batchProcessed != null) {
       return;
     }
+    if ((_lease?.data.listingCooldown ?? Duration.zero) > Duration.zero) return;
     _loading = true;
     _loadedReload = widget.reload;
     final future = _load();
@@ -1001,6 +1031,7 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
     } catch (e) {
       if (e is CommunityAuthException) message = l.sessionExpired;
     } finally {
+      _loader.invalidateListings(account);
       if (mounted) setState(() => _busyListings.remove(listing.listingId));
     }
     if (!mounted || widget.account != account) return;
@@ -1079,6 +1110,7 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
     } catch (error) {
       if (error is CommunityAuthException) message = l.sessionExpired;
     } finally {
+      _loader.invalidateListings(account);
       if (mounted) setState(() => _busyListings.remove(id));
     }
     if (!mounted || widget.account != account) return;
@@ -1093,6 +1125,8 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
 
   Future<void> _cancel(MarketListing l) async {
     if (_batchProcessed != null || _busyListings.contains(l.listingId)) return;
+    final account = widget.account;
+    final source = _future;
     final loc = AppLocalizations.of(context);
     final confirmed = await _confirmCancel(
       loc.marketCancel,
@@ -1100,6 +1134,8 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
     );
     if (confirmed != true ||
         !mounted ||
+        !widget.active ||
+        source != _future ||
         _batchProcessed != null ||
         _busyListings.contains(l.listingId)) {
       return;
@@ -1107,7 +1143,8 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
     setState(() => _busyListings.add(l.listingId));
     final ok = await ref
         .read(marketClientProvider)
-        .cancel(widget.account, l.listingId);
+        .cancel(account, l.listingId);
+    if (ok) _loader.invalidateListings(account);
     if (!mounted) return;
     setState(() => _busyListings.remove(l.listingId));
     ScaffoldMessenger.of(context).showSnackBar(
@@ -1140,9 +1177,14 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
     final account = widget.account;
     final unconfirmed = <MarketListing>[];
     setState(() => _batchProcessed = 0);
+    var invalidated = false;
     for (var i = 0; i < listings.length; i++) {
       final listing = listings[i];
       final ok = await client.cancel(account, listing.listingId);
+      if (ok && !invalidated) {
+        _loader.invalidateListings(account);
+        invalidated = true;
+      }
       if (!mounted) return;
       if (!ok) unconfirmed.add(listing);
       setState(() => _batchProcessed = i + 1);
@@ -1190,6 +1232,36 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
     );
   }
 
+  Widget _retryButton(AppLocalizations l) {
+    final data = _lease?.data;
+    final initial = data?.listingCooldown ?? Duration.zero;
+    if (data == null || initial == Duration.zero) {
+      return TextButton(onPressed: _refresh, child: Text(l.commonRetry));
+    }
+    // Update only this label, without polling Steam or rebuilding the list.
+    return StreamBuilder<Duration>(
+      initialData: initial,
+      stream: widget.active
+          ? Stream.periodic(
+              const Duration(seconds: 1),
+              (_) => data.listingCooldown,
+            ).takeWhile((wait) => wait > Duration.zero)
+          : null,
+      builder: (context, snapshot) {
+        final remaining = snapshot.connectionState == ConnectionState.done
+            ? 0
+            : (snapshot.data!.inMicroseconds / Duration.microsecondsPerSecond)
+                  .ceil();
+        return TextButton(
+          onPressed: remaining > 0 ? null : _refresh,
+          child: Text(
+            remaining > 0 ? l.marketListingsRetryIn(remaining) : l.commonRetry,
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -1201,8 +1273,18 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
         if (snap.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
         }
-        if (snap.hasError) {
-          final error = snap.error!;
+        final error = snap.error;
+        final limited =
+            error is SteamApiException &&
+            (error.eresult == 84 || error.httpStatus == 429);
+        final cached = limited ? _lease?.data.listings : null;
+        final hasPartial =
+            error is ListingsRateLimit && error.partial.isNotEmpty;
+        final partial = hasPartial
+            ? error.partial
+            : cached?.value ?? const <MarketListing>[];
+        final readOnly = limited && partial.isNotEmpty;
+        if (error != null && !readOnly) {
           final auth = isAuthError(error);
           final message = switch (error) {
             _ when auth => l.sessionExpired,
@@ -1210,7 +1292,9 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
             SteamApiException(httpStatus: final int code) => l.netErrServer(
               code,
             ),
-            SteamApiException() || FormatException() => l.dashboardFetchFailed,
+            SteamApiException() ||
+            FormatException() ||
+            DashboardConnectionException() => l.dashboardFetchFailed,
             _ => describeError(l, error),
           };
           return _refreshable(
@@ -1221,15 +1305,16 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
                       onPressed: () => signInThen(widget.account, _refresh),
                       child: Text(l.loginButton),
                     )
-                  : TextButton(onPressed: _refresh, child: Text(l.commonRetry)),
+                  : _retryButton(l),
             ),
           );
         }
-        final listings = snap.data ?? const <MarketListing>[];
+        final listings = snap.data ?? partial;
         if (listings.isEmpty) {
           return _refreshable(_Centered(text: l.marketNoListings));
         }
-        final visible = _filter == null
+        final visible =
+            _filter == null || !listings.any((item) => item.state == _filter)
             ? listings
             : listings.where((item) => item.state == _filter).toList();
         final cancellable = listings
@@ -1238,6 +1323,26 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
         final processed = _batchProcessed;
         return Column(
           children: [
+            if (readOnly)
+              Padding(
+                padding: context.rInsets(h: 12, v: 4),
+                child: Wrap(
+                  spacing: context.r(8),
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(l.marketListingsIncomplete),
+                    if (!hasPartial && cached?.checkedAt != null)
+                      Text(
+                        l.dashboardCachedAt(
+                          TimeOfDay.fromDateTime(
+                            cached!.checkedAt!.toLocal(),
+                          ).format(context),
+                        ),
+                      ),
+                    _retryButton(l),
+                  ],
+                ),
+              ),
             Padding(
               padding: context.rInsets(h: 12, v: 8),
               child: Wrap(
@@ -1259,7 +1364,7 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
                         selected: _filter == state,
                         onSelected: (_) => setState(() => _filter = state),
                       ),
-                  if (cancellable.isNotEmpty)
+                  if (!readOnly && cancellable.isNotEmpty)
                     OutlinedButton(
                       onPressed: processed != null || _busyListings.isNotEmpty
                           ? null
@@ -1336,50 +1441,60 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
                         ].join('\n'),
                         style: TextStyle(color: t.accent),
                       ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (pending?.mobile == true &&
-                              lst.originalCurrency != null)
-                            IconButton(
-                              tooltip: l.marketRepricePending,
-                              icon: Icon(
-                                Icons.check_circle_outline,
-                                color: t.good,
-                              ),
-                              onPressed: busy
-                                  ? null
-                                  : () => _pendingAction(lst, discard: false),
+                      trailing: readOnly
+                          ? null
+                          : Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (pending?.mobile == true &&
+                                    lst.originalCurrency != null)
+                                  IconButton(
+                                    tooltip: l.marketRepricePending,
+                                    icon: Icon(
+                                      Icons.check_circle_outline,
+                                      color: t.good,
+                                    ),
+                                    onPressed: busy
+                                        ? null
+                                        : () => _pendingAction(
+                                            lst,
+                                            discard: false,
+                                          ),
+                                  ),
+                                if (changing)
+                                  IconButton(
+                                    tooltip: l.marketDiscardChange,
+                                    icon: const Icon(Icons.undo),
+                                    onPressed: busy
+                                        ? null
+                                        : () => _pendingAction(
+                                            lst,
+                                            discard: true,
+                                          ),
+                                  ),
+                                if (lst.canReprice && !changing)
+                                  IconButton(
+                                    tooltip: l.marketReprice,
+                                    icon: const Icon(Icons.edit_outlined),
+                                    onPressed:
+                                        processed != null ||
+                                            _busyListings.contains(
+                                              lst.listingId,
+                                            )
+                                        ? null
+                                        : () => _reprice(lst),
+                                  ),
+                                IconButton(
+                                  tooltip: l.marketCancel,
+                                  icon: Icon(Icons.close, color: t.bad),
+                                  onPressed:
+                                      processed != null ||
+                                          _busyListings.contains(lst.listingId)
+                                      ? null
+                                      : () => _cancel(lst),
+                                ),
+                              ],
                             ),
-                          if (changing)
-                            IconButton(
-                              tooltip: l.marketDiscardChange,
-                              icon: const Icon(Icons.undo),
-                              onPressed: busy
-                                  ? null
-                                  : () => _pendingAction(lst, discard: true),
-                            ),
-                          if (lst.canReprice && !changing)
-                            IconButton(
-                              tooltip: l.marketReprice,
-                              icon: const Icon(Icons.edit_outlined),
-                              onPressed:
-                                  processed != null ||
-                                      _busyListings.contains(lst.listingId)
-                                  ? null
-                                  : () => _reprice(lst),
-                            ),
-                          IconButton(
-                            tooltip: l.marketCancel,
-                            icon: Icon(Icons.close, color: t.bad),
-                            onPressed:
-                                processed != null ||
-                                    _busyListings.contains(lst.listingId)
-                                ? null
-                                : () => _cancel(lst),
-                          ),
-                        ],
-                      ),
                     );
                   },
                 ),

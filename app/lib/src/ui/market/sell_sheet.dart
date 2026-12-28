@@ -13,6 +13,7 @@ import '../../core/protocol/confirmations_client.dart';
 import '../../core/protocol/market_client.dart';
 import '../../core/steam_currency.dart';
 import '../../services/steam_api_client.dart';
+import '../dashboard_loader_provider.dart';
 import '../error_text.dart';
 
 /// Match only the listing IDs in successful mobile sell responses. A new
@@ -197,6 +198,7 @@ class _SellSheetState extends ConsumerState<SellSheet> {
     final l = AppLocalizations.of(context);
     final quote = _quote;
     if (quote == null || _busy) return;
+    final account = widget.account;
     final ids = widget.assetIds.take(_quantity).toSet();
     final autoConfirm = _autoConfirm;
     setState(() {
@@ -205,6 +207,7 @@ class _SellSheetState extends ConsumerState<SellSheet> {
     });
     try {
       final market = ref.read(marketClientProvider);
+      final dashboard = ref.read(accountDashboardLoaderProvider);
       final confirmations = ref.read(confirmationsClientProvider);
 
       // Snapshot the market-listing confirmations that already exist BEFORE we
@@ -236,12 +239,13 @@ class _SellSheetState extends ConsumerState<SellSheet> {
         // of serially timing out on every remaining asset.
         try {
           final r = await market.sell(
-            widget.account,
+            account,
             widget.item,
             quote.receive,
             assetId: assetId,
           );
           if (r.success) {
+            if (listed == 0) dashboard.invalidateListings(account);
             listed++;
             consecFails = 0;
             if (r.requiresConfirmation) {

@@ -1533,6 +1533,15 @@ class AppLocalizationsFr extends AppLocalizations {
   String get marketNoListings => 'Aucune vente en cours.';
 
   @override
+  String get marketListingsIncomplete =>
+      'Steam limite les requêtes. Seules les offres déjà chargées sont affichées. Vous pourrez les gérer après la mise à jour de la liste.';
+
+  @override
+  String marketListingsRetryIn(int seconds) {
+    return 'Réessayer dans $seconds s';
+  }
+
+  @override
   String get marketFeeNote =>
       'Les frais Steam + jeu s\'ajoutent au montant que vous recevez.';
 

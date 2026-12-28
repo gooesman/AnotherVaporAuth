@@ -1515,6 +1515,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get marketNoListings => 'No active listings.';
 
   @override
+  String get marketListingsIncomplete =>
+      'Steam is limiting requests. Only the listings already loaded are shown. You can manage them once the list updates.';
+
+  @override
+  String marketListingsRetryIn(int seconds) {
+    return 'Retry in ${seconds}s';
+  }
+
+  @override
   String get marketFeeNote =>
       'Steam + game fees are added on top of what you receive.';
 

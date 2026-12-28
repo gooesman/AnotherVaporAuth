@@ -799,6 +799,15 @@
   "marketCancel": "Cancel listing",
   "marketCancelled": "Listing cancelled.",
   "marketNoListings": "No active listings.",
+  "marketListingsIncomplete": "Steam is limiting requests. Only the listings already loaded are shown. You can manage them once the list updates.",
+  "marketListingsRetryIn": "Retry in {seconds}s",
+  "@marketListingsRetryIn": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "marketFeeNote": "Steam + game fees are added on top of what you receive.",
   "aboutLicenses": "Open-source licenses",
   "aboutCredits": "Credits",

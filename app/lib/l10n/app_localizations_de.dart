@@ -1525,6 +1525,15 @@ class AppLocalizationsDe extends AppLocalizations {
   String get marketNoListings => 'Keine aktiven Angebote.';
 
   @override
+  String get marketListingsIncomplete =>
+      'Steam begrenzt die Anzahl der Anfragen. Nur bereits geladene Angebote werden angezeigt. Du kannst sie wieder verwalten, sobald die Liste aktualisiert ist.';
+
+  @override
+  String marketListingsRetryIn(int seconds) {
+    return 'In $seconds s erneut versuchen';
+  }
+
+  @override
   String get marketFeeNote =>
       'Steam- und Spielgebühren kommen auf deinen Auszahlungsbetrag obendrauf.';
 

@@ -1532,6 +1532,15 @@ class AppLocalizationsEs extends AppLocalizations {
   String get marketNoListings => 'No hay anuncios activos.';
 
   @override
+  String get marketListingsIncomplete =>
+      'Steam está limitando las solicitudes. Solo se muestran los anuncios ya cargados. Podrás gestionarlos cuando se actualice la lista.';
+
+  @override
+  String marketListingsRetryIn(int seconds) {
+    return 'Reintentar en $seconds s';
+  }
+
+  @override
   String get marketFeeNote =>
       'Las comisiones de Steam y del juego se suman a lo que recibes tú.';
 

@@ -5,6 +5,14 @@ block followed by a 中文 block. The format follows
 [Keep a Changelog](https://keepachangelog.com/). This fork promotes verified
 preview builds through its [manual release process](docs/fork-releases.md).
 
+## [v1.6.3] — 2026-12-28 · Fork
+
+### Fixed
+- The overview and My Listings share in-flight reads and 30 seconds of results per account. Listing requests run in sequence. When Steam throttles a read, available rows remain read-only and the retry button shows the wait time.
+
+### 修复
+- 账户概览和「我的出售」共用同一账号正在进行的查询及 30 秒内的完整结果。挂单分批依次读取，遇到限流时显示重试倒计时，已获取的挂单可只读查看。
+
 ## [v1.6.2] — 2026-12-28 · Fork
 
 ### Fixed

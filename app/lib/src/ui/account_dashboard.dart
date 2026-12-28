@@ -13,7 +13,7 @@ import '../core/models/steam_item.dart';
 import '../core/steam_currency.dart';
 import '../services/account_dashboard_loader.dart';
 import 'market/market_screen.dart';
-import 'friends/friends_screen.dart' show friendsClientProvider;
+import 'dashboard_loader_provider.dart';
 import 'pending/session_retry.dart';
 import 'widgets/ava_panel.dart';
 import 'widgets/account_identity_menu.dart';
@@ -23,29 +23,7 @@ import 'widgets/dashboard_favorites_card.dart';
 import 'widgets/dashboard_card_layout.dart';
 
 export '../app/dashboard_sections.dart';
-
-final accountDashboardLoaderProvider = Provider<AccountDashboardLoader>((ref) {
-  final controller = ref.read(appControllerProvider.notifier);
-  final loader = AccountDashboardLoader(
-    inventory: ref.read(inventoryClientProvider),
-    market: ref.read(marketClientProvider),
-    friends: ref.read(friendsClientProvider),
-    api: ref.read(apiClientProvider),
-    persistSession: (account) async {
-      await controller.persistSession(account);
-    },
-  );
-  ref.listen(appControllerProvider, (previous, next) {
-    final data = next.value;
-    if (data == null || data.locked) {
-      loader.clear();
-    } else if (previous?.value != null) {
-      loader.retainAccounts(data.visibleAccounts);
-    }
-  });
-  ref.onDispose(loader.clear);
-  return loader;
-});
+export 'dashboard_loader_provider.dart';
 
 /// Local actions render immediately. Each visible card owns an independent,
 /// bounded read, shared with other overview instances for this same session.
