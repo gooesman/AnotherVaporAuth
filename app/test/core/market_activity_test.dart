@@ -97,7 +97,7 @@ void main() {
     () async {
       result = {
         ...desc,
-        'market_bucket_group_id': 'G7',
+        'commodity': true,
         'descriptions': [
           {'value': '[container_item index="0"]Rifle[/container_item]'},
           {'value': '<img src="example">'},
@@ -105,7 +105,7 @@ void main() {
       };
       final d = await market.describeItem(item);
       expect(d.contents, ['Rifle']);
-      expect(d.bucket, 'G7');
+      expect(d.commodity, isTrue);
     },
   );
   test(
@@ -135,7 +135,10 @@ void main() {
           },
         ],
       };
-      final listing = (await market.offers(item, 'G1', account)).single;
+      final listing = (await market.offers(item, account)).single;
+      final query = jsonDecode(requests.single.queryParameters['qp']).single;
+      expect(query['strItemName'], item.marketHashName);
+      expect(query['disableGrouping'], isTrue);
       expect((listing.id, listing.wear), ('52', .123));
       expect(listing.extras, ['Sticker']);
     },

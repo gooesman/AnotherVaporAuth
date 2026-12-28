@@ -19,7 +19,7 @@ typedef MarketOffer = ({
   double? wear,
   List<String> extras,
 });
-typedef MarketDescription = ({String bucket, List<String> contents});
+typedef MarketDescription = ({bool commodity, List<String> contents});
 typedef MarketOrder = ({
   String name,
   int price,
@@ -135,14 +135,13 @@ extension MarketActivity on MarketClient {
       if (label != null) contents.add(label);
     }
     return (
-      bucket: data['market_bucket_group_id']?.toString() ?? '',
+      commodity: data['commodity'] == true || asInt(data['commodity']) == 1,
       contents: contents,
     );
   }
 
   Future<List<MarketOffer>> offers(
     MarketSearchItem item,
-    String bucket,
     SteamGuardAccount account,
   ) async {
     final data = await _query(
@@ -150,7 +149,10 @@ extension MarketActivity on MarketClient {
       [
         {
           'appid': item.appid,
-          'strItemName': bucket,
+          // A group ID combines multiple grades and wear variants. Steam's
+          // individual bucket selector uses the exact hash with grouping off.
+          'strItemName': item.marketHashName,
+          'disableGrouping': true,
           'start': 0,
           'filters': {},
           'accessoryFilters': {},

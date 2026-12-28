@@ -72,10 +72,10 @@ class _ExtrasState extends ConsumerState<MarketDetailExtras> {
       part(
         () async {
           final d = await client.describeItem(item);
-          if (!mounted || d.contents.isNotEmpty || d.bucket.isEmpty) {
+          if (!mounted || d.contents.isNotEmpty || d.commodity) {
             return (d.contents, <MarketOffer>[]);
           }
-          return (d.contents, await client.offers(item, d.bucket, account));
+          return (d.contents, await client.offers(item, account));
         },
         (r) {
           _contents = r.$1;
