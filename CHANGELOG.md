@@ -5,6 +5,14 @@ block followed by a 中文 block. The format follows
 [Keep a Changelog](https://keepachangelog.com/). This fork promotes verified
 preview builds through its [manual release process](docs/fork-releases.md).
 
+## [v1.6.2] — 2026-12-28 · Fork
+
+### Fixed
+- Switch My Listings and the overview card to Steam’s current market endpoint. Active listings, holds and pending confirmations load separately. Incomplete results cannot trigger bulk cancellation.
+
+### 修复
+- 修复「我的出售」返回 404 和账户概览无法加载出售列表的问题。在售、暂挂和等待确认分别分页读取，列表不完整时禁止批量下架。
+
 ## [v1.6.1] — 2026-12-28 · Fork
 
 ### Changed

@@ -1,7 +1,7 @@
 name: ava
 description: "GooeSteamKit — a Steam authenticator and account assistant based on AVA"
 publish_to: 'none'
-version: 1.6.1+89
+version: 1.6.2+90
 
 environment:
   sdk: ^3.12.2

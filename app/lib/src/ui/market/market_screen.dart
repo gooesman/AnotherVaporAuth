@@ -17,7 +17,8 @@ import '../../core/protocol/inventory_client.dart';
 import '../../core/protocol/market_client.dart' show ListingPriceResult;
 import '../../core/steam_currency.dart';
 import '../../services/auto_login.dart';
-import '../../services/steam_api_client.dart' show CommunityAuthException;
+import '../../services/steam_api_client.dart'
+    show CommunityAuthException, SteamApiException;
 import '../pending/session_retry.dart';
 import '../widgets/inventory_item_icon.dart';
 import '../widgets/inventory_filter_bar.dart';
@@ -880,8 +881,11 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
       _loadedReload = null;
       return const [];
     }
+    if (outcome == AutoLoginOutcome.failed) {
+      throw const FormatException('Market session unavailable.');
+    }
     if (outcome != AutoLoginOutcome.ok) {
-      throw CommunityAuthException(401, '/market/mylistings/');
+      throw CommunityAuthException(401, '/market/actions');
     }
     final listings = await client.myListings(widget.account);
     if (mounted && _pendingPrices.isNotEmpty) {
@@ -1198,14 +1202,21 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
           return const Center(child: CircularProgressIndicator());
         }
         if (snap.hasError) {
-          // A stale session reads as "session expired", not a raw exception;
-          // re-auth lives on the overview, so retry is still the action here.
+          final error = snap.error!;
+          final auth = isAuthError(error);
+          final message = switch (error) {
+            _ when auth => l.sessionExpired,
+            SteamApiException(eresult: 84) => l.marketSearchRateLimited,
+            SteamApiException(httpStatus: final int code) => l.netErrServer(
+              code,
+            ),
+            SteamApiException() || FormatException() => l.dashboardFetchFailed,
+            _ => describeError(l, error),
+          };
           return _refreshable(
             _Centered(
-              text: snap.error is CommunityAuthException
-                  ? l.sessionExpired
-                  : '${l.commonError}: ${snap.error}',
-              action: snap.error is CommunityAuthException
+              text: message,
+              action: auth
                   ? FilledButton(
                       onPressed: () => signInThen(widget.account, _refresh),
                       child: Text(l.loginButton),

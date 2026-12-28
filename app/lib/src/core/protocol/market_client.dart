@@ -253,113 +253,110 @@ class MarketClient {
     return result;
   }
 
-  /// The account's listings, including held and unconfirmed ones. Steam sends
-  /// the latter in separate buckets, whose entries are often `active: 0`.
-  /// [count] controls the active-listings page size, not the overall result cap.
+  /// Each category is paged independently. Fetch active first so an invalid
+  /// session or throttled request doesn't fan out into two more failures.
   Future<List<MarketListing>> myListings(
     SteamGuardAccount account, {
     int count = 100,
   }) async {
-    final sid = newCommunitySessionId();
-    final pageSize = count.clamp(1, 100);
-    final all = <String, MarketListing>{};
-    final pagedListingIds = <String>{};
-    var start = 0;
+    requireAccessToken(account);
+    final cookies = communityCookies(account);
+    final size = count.clamp(1, 100);
+    final active = await _listingCategory('active', size, cookies);
+    final other = await Future.wait([
+      _listingCategory('onhold', size, cookies),
+      _listingCategory('pendingconfirmation', size, cookies),
+    ]);
+    // A listing can change state between reads. Never offer repricing on an
+    // item also reported as held or awaiting confirmation.
+    return {...active, ...other.first, ...other.last}.values.toList();
+  }
+
+  Future<Map<String, MarketListing>> _listingCategory(
+    String category,
+    int size,
+    Map<String, String> cookies,
+  ) async {
+    const path = '/market/actions';
+    final listings = <String, MarketListing>{};
     while (true) {
-      final json = await api.communityGetJson('/market/mylistings/', {
-        'norender': '1',
-        'count': '$pageSize',
-        'start': '$start',
+      final response = await api.communityGetJson(path, {
+        'q': 'QueryMyListings',
+        'qp': jsonEncode([
+          listings.length,
+          size,
+          {'category': category, 'bGetAllData': true},
+        ]),
         'l': api.steamLanguage,
-      }, cookies: communityCookies(account, sessionId: sid));
-      if (json['needauth'] == true || json['needsauth'] == true) {
-        throw CommunityAuthException(401, '/market/mylistings/');
+      }, cookies: cookies);
+      final data = response['data'];
+      final result = data is Map ? asInt(data['eResult']) : 0;
+      if (result == 21 ||
+          response['needauth'] == true ||
+          response['needsauth'] == true) {
+        throw CommunityAuthException(401, path);
       }
-      if (json['success'] != true && asInt(json['success']) != 1) {
+      if (result == 84) throw SteamApiException(84, 'Steam rate limit', path);
+      if (data is! Map || result != 1) {
         throw const FormatException('Steam market listings are unavailable.');
       }
-      for (final listing in parseListings(json)) {
-        final existing = all[listing.listingId];
-        // Hold/confirmation buckets may be repeated on every active page.
-        // An explicit pending state wins over a duplicate "active" record.
-        if (existing == null || listing.state != MarketListingState.active) {
-          all[listing.listingId] = listing;
+      final total = asIntOrNull(data['cTotal'] ?? data['cTotalListings']);
+      final rows =
+          data['rgItems'] ??
+          data['rgListings'] ??
+          (total == 0 ? const [] : null);
+      final more = data['bMore'] == true || asInt(data['bMore']) == 1;
+      if (rows is! List ||
+          (total == null && !data.containsKey('bMore')) ||
+          (total != null && listings.length + rows.length > total)) {
+        throw const FormatException('Invalid Steam listing page.');
+      }
+      for (final row in rows) {
+        final item = _parseListing(row, category);
+        if (listings.containsKey(item.listingId)) {
+          throw const FormatException('Duplicate Steam listing in category.');
         }
+        listings[item.listingId] = item;
       }
-      final activePage = _listingObjects(json['listings']);
-      final next = start + activePage.length;
-      final total = asInt(json['total_count']);
-      if (activePage.isEmpty) {
-        if (start < total) {
-          throw const FormatException('Steam market pagination ended early.');
-        }
-        break;
-      }
-      final before = pagedListingIds.length;
-      for (final raw in activePage) {
-        final id = raw['listingid']?.toString() ?? '';
-        if (RegExp(r'^\d+$').hasMatch(id)) pagedListingIds.add(id);
-      }
-      // Check progress before the final-page condition: a repeated last page
-      // can reach the advertised offset without yielding the missing listing.
-      // Held/confirmation buckets do not participate in active pagination.
-      if (pagedListingIds.length == before) {
-        throw const FormatException('Steam market pagination did not advance.');
-      }
-      if (next >= total) {
-        if (pagedListingIds.length < total) {
-          throw const FormatException(
-            'Steam market pagination was incomplete.',
-          );
-        }
-        break;
-      }
-      start = next;
-    }
-    return all.values.toList();
-  }
-
-  /// The JSON variant of Steam's mylistings response has three independent
-  /// collections. Assets can be inline or referenced via the shared asset map.
-  static List<MarketListing> parseListings(Map<String, dynamic> json) {
-    final result = <String, MarketListing>{};
-    for (final (key, state) in [
-      ('listings', null),
-      ('listings_on_hold', MarketListingState.onHold),
-      ('listings_to_confirm', MarketListingState.pendingConfirmation),
-    ]) {
-      for (final raw in _listingObjects(json[key])) {
-        final id = raw['listingid']?.toString() ?? '';
-        if (!RegExp(r'^\d+$').hasMatch(id)) continue;
-        final asset = raw['asset'];
-        final merged = Map<String, dynamic>.from(raw);
-        if (asset is Map) {
-          dynamic full = json['assets'];
-          for (final part in [
-            asset['appid'],
-            asset['contextid'],
-            asset['id'],
-          ]) {
-            full = full is Map ? full['$part'] : null;
-          }
-          merged['asset'] = <String, dynamic>{
-            if (full is Map) ...Map<String, dynamic>.from(full),
-            ...Map<String, dynamic>.from(asset),
-          };
-        }
-        result[id] = MarketListing.fromJson(merged, state: state);
+      // Never enable bulk cancellation from a partial result.
+      if (total != null ? listings.length == total : !more) return listings;
+      if (rows.isEmpty) {
+        throw const FormatException('Steam market pagination ended early.');
       }
     }
-    return result.values.toList();
   }
 
-  static List<Map<String, dynamic>> _listingObjects(dynamic value) {
-    final entries = value is List
-        ? value
-        : value is Map
-        ? value.values
-        : const [];
-    return entries.whereType<Map>().map(Map<String, dynamic>.from).toList();
+  static MarketListing _parseListing(Object? row, String category) {
+    if (row is! Map) throw const FormatException('Invalid Steam listing.');
+    final listing = row['listing'] ?? row;
+    if (listing is! Map ||
+        !RegExp(r'^[1-9]\d*$').hasMatch('${listing['listingid']}')) {
+      throw const FormatException('Invalid Steam listing ID.');
+    }
+    final description = row['description'] ?? listing['description'];
+    final asset = listing['asset'] ?? row['asset'];
+    final status = asInt(listing['status']);
+    final state = switch (category) {
+      'pendingconfirmation' => MarketListingState.pendingConfirmation,
+      'onhold' => MarketListingState.onHold,
+      _ when status == 17 => MarketListingState.pendingConfirmation,
+      _ when status == 19 => MarketListingState.onHold,
+      _ when status != 0 && status != 1 && status != 2 =>
+        MarketListingState.inactive,
+      _ => null,
+    };
+    final steamFee = asIntOrNull(listing['steam_fee']);
+    final publisherFee = asIntOrNull(listing['publisher_fee']);
+    return MarketListing.fromJson({
+      ...Map<String, dynamic>.from(listing),
+      'active': listing['active'] ?? (status == 1 || status == 2),
+      if (listing['fee'] == null && steamFee != null && publisherFee != null)
+        'fee': steamFee + publisherFee,
+      'asset': <String, dynamic>{
+        if (asset is Map) ...Map<String, dynamic>.from(asset),
+        if (description is Map) ...Map<String, dynamic>.from(description),
+      },
+    }, state: state);
   }
 
   /// Updates the existing sell listing at the seller's original per-unit currency.

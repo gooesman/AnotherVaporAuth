@@ -125,6 +125,7 @@ class _Market extends MarketClient {
   ) async => MarketFees(wallet);
   int get cancellations => cancelledIds.length;
   int listingsCalls = 0;
+  Object? listingsError;
   final priceQueries = <(int, String, int)>[];
   final cancelledIds = <String>[];
   final listings = [
@@ -160,6 +161,7 @@ class _Market extends MarketClient {
     int count = 100,
   }) async {
     listingsCalls++;
+    if (listingsError case final error?) throw error;
     return List.of(listings);
   }
 
@@ -459,6 +461,36 @@ void main() {
       isTrue,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('listings errors offer retry without exposing raw exceptions', (
+    tester,
+  ) async {
+    final client = _Market()
+      ..listingsError = SteamApiException(
+        2,
+        'HTTP 404',
+        '/market/actions',
+        httpStatus: 404,
+      );
+    final (_, _, l) = await _show(tester, marketClient: client);
+    expect(find.text(l.netErrServer(404)), findsOneWidget);
+    expect(find.textContaining('SteamApiException'), findsNothing);
+    expect(find.text(l.marketNoListings), findsNothing);
+    client.listingsError = SteamApiException(
+      84,
+      'HTTP 429',
+      '/market/actions',
+      httpStatus: 429,
+    );
+    await tester.tap(find.text(l.commonRetry));
+    await tester.pumpAndSettle();
+    expect(find.text(l.marketSearchRateLimited), findsOneWidget);
+    client.listingsError = null;
+    await tester.tap(find.text(l.commonRetry));
+    await tester.pumpAndSettle();
+    expect(find.text('Active item'), findsOneWidget);
+    expect(client.listingsCalls, 3);
   });
 
   testWidgets('legacy initialTab one loads personal listings only', (

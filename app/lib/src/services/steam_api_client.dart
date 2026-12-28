@@ -193,6 +193,8 @@ class SteamApiClient {
               'x-valve-request-type': 'queryAction',
             if (path == '/market/actions' && query['q'] == 'QueryMyHistory')
               'Referer': '$communityBase/market/history',
+            if (path == '/market/actions' && query['q'] == 'QueryMyListings')
+              'Referer': '$communityBase/market/activelistings',
             'X-Requested-With': 'com.valvesoftware.android.steam.community',
           },
         ),

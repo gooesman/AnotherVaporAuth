@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:ava/src/core/models/session_data.dart';
 import 'package:ava/src/core/models/steam_guard_account.dart';
 import 'package:ava/src/core/models/steam_item.dart';
+import 'package:ava/src/core/protocol/community_session.dart';
 import 'package:ava/src/core/protocol/market_client.dart';
 import 'package:ava/src/services/steam_api_client.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,29 +23,66 @@ class _AuthThrowingApi extends SteamApiClient {
   }
 }
 
-class _ListingsApi extends SteamApiClient {
-  final List<Map<String, dynamic>> pages;
-  final starts = <String>[];
-  _ListingsApi(this.pages);
-
-  @override
-  Future<Map<String, dynamic>> communityGetJson(
-    String path,
-    Map<String, dynamic> query, {
-    Map<String, String>? cookies,
-  }) async {
-    starts.add(query['start'] as String);
-    return pages[starts.length - 1];
-  }
-}
-
-Map<String, dynamic> _listing(String id, {int active = 1}) => {
+Map<String, dynamic> _listing(String id) => {
   'listingid': id,
-  'active': active,
+  'active': 1,
   'price': 115,
   'fee': 15,
   'asset': {'appid': 730, 'contextid': '2', 'id': id, 'name': 'Test item $id'},
 };
+
+Map<String, dynamic> _row(String id, {int? status = 1}) => {
+  'listing': {
+    'listingid': id,
+    'active': status == 1,
+    'status': ?status,
+    'time_created': 1795989676,
+    if (status == 19) 'time_finish_hold': 1900000000,
+    'asset': {'appid': 730, 'contextid': '2', 'id': '9$id', 'amount': '1'},
+    'currencyid': '2001',
+    'price': '71',
+    'original_price_per_unit': '71',
+    'fee': '10',
+    'steam_fee': '3',
+    'publisher_fee': '7',
+  },
+  'description': {
+    'appid': 730,
+    'name': 'Test item $id',
+    'market_hash_name': 'Item $id',
+    'icon_url': 'icon$id',
+  },
+};
+
+Map<String, dynamic> _page(List<Object?> rows, {int? total}) => {
+  'eResult': 1,
+  'rgItems': rows,
+  'cTotal': total ?? rows.length,
+};
+
+MarketClient _listingsClient(
+  Map<(String, int), Map<String, dynamic>> pages, {
+  List<RequestOptions>? requests,
+}) {
+  final dio = Dio()
+    ..interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (r, h) {
+          requests?.add(r);
+          final qp = jsonDecode(r.queryParameters['qp']);
+          final page = pages[(qp[2]['category'], qp[0])] ?? _page([]);
+          h.resolve(
+            Response<String>(
+              requestOptions: r,
+              statusCode: 200,
+              data: jsonEncode({'data': page}),
+            ),
+          );
+        },
+      ),
+    );
+  return MarketClient(SteamApiClient(dio: dio));
+}
 
 SteamGuardAccount _account() => SteamGuardAccount(
   identitySecret: 'YQ==',
@@ -225,204 +263,287 @@ void main() {
       },
     );
 
-    test(
-      'keeps active, held, pending and inactive records instead of hiding them',
-      () async {
-        final api = _ListingsApi([
-          {
-            'success': true,
-            'listings': [_listing('1'), _listing('4', active: 0)],
-            'listings_on_hold': [
-              {..._listing('2', active: 0), 'time_finish_hold': '1900000000'},
+    test('requests all three categories for the selected account', () async {
+      final requests = <RequestOptions>[];
+      final client = _listingsClient({}, requests: requests);
+      expect(await client.myListings(_account()), isEmpty);
+      expect(requests, hasLength(3));
+      for (final r in requests) {
+        expect(r.method, 'GET');
+        expect(r.uri.host, 'steamcommunity.com');
+        expect(r.uri.path, '/market/actions');
+        expect(r.queryParameters['q'], 'QueryMyListings');
+        expect(r.headers['x-valve-request-type'], 'queryAction');
+        expect(
+          r.headers['Referer'],
+          'https://steamcommunity.com/market/activelistings',
+        );
+        expect(
+          r.headers['Cookie'],
+          contains('steamLoginSecure=76561198000000123||tok'),
+        );
+        expect(r.uri.query, isNot(contains('tok')));
+      }
+      expect(
+        requests.map((r) => jsonDecode(r.queryParameters['qp'])),
+        unorderedEquals([
+          for (final category in ['active', 'onhold', 'pendingconfirmation'])
+            [
+              0,
+              100,
+              {'category': category, 'bGetAllData': true},
             ],
-            'listings_to_confirm': [_listing('3', active: 0)],
-          },
-        ]);
-        final result = await MarketClient(api).myListings(_account());
-        expect(result.map((l) => l.listingId), ['1', '4', '2', '3']);
-        expect(result.map((l) => l.state), [
-          MarketListingState.active,
-          MarketListingState.inactive,
-          MarketListingState.onHold,
-          MarketListingState.pendingConfirmation,
-        ]);
-        expect(result[2].holdUntil, 1900000000);
-      },
-    );
-
-    test('joins referenced asset details using app, context and asset ID', () {
-      final result = MarketClient.parseListings({
-        'listings_on_hold': [
-          {
-            'listingid': '2',
-            'asset': {'appid': 730, 'contextid': '2', 'id': '900'},
-          },
-        ],
-        'assets': {
-          '730': {
-            '2': {
-              '900': {
-                'name': 'Held test item',
-                'market_hash_name': 'Held item',
-                'icon_url': 'icon',
-              },
-            },
-          },
-        },
-      });
-      expect(result.single.name, 'Held test item');
-      expect(result.single.marketHashName, 'Held item');
-      expect(result.single.iconUrl, endsWith('/icon'));
-    });
-
-    test('a hold bucket wins over a duplicate active entry', () {
-      final result = MarketClient.parseListings({
-        'listings': [_listing('1')],
-        'listings_on_hold': [_listing('1', active: 0)],
-      });
-      expect(result, hasLength(1));
-      expect(result.single.state, MarketListingState.onHold);
-    });
-
-    test('loads later pages and deduplicates repeated hold buckets', () async {
-      final api = _ListingsApi([
-        {
-          'success': true,
-          'total_count': 3,
-          'listings': [_listing('1'), _listing('2')],
-          'listings_on_hold': [_listing('4', active: 0)],
-        },
-        {
-          'success': true,
-          'total_count': 3,
-          'listings': [_listing('3')],
-          'listings_on_hold': [_listing('4', active: 0)],
-        },
-      ]);
-      final result = await MarketClient(api).myListings(_account(), count: 2);
-      expect(api.starts, ['0', '2']);
-      expect(result.map((l) => l.listingId), ['1', '2', '4', '3']);
-    });
-
-    test(
-      'repeating pages are reported as an error, not a complete listing set',
-      () async {
-        final page = {
-          'success': true,
-          'total_count': 5,
-          'listings': [_listing('1')],
-        };
-        final api = _ListingsApi([page, page]);
-        await expectLater(
-          MarketClient(api).myListings(_account(), count: 1),
-          throwsFormatException,
-        );
-        expect(api.starts, ['0', '1']);
-      },
-    );
-
-    test(
-      'explicit auth failure offers reauthentication instead of no listings',
-      () async {
-        final api = _ListingsApi([
-          {'success': false, 'needauth': true},
-        ]);
-        await expectLater(
-          MarketClient(api).myListings(_account()),
-          throwsA(isA<CommunityAuthException>()),
-        );
-      },
-    );
-
-    test(
-      'repeating the final page cannot masquerade as complete pagination',
-      () async {
-        final page = {
-          'success': true,
-          'total_count': 2,
-          'listings': [_listing('1')],
-        };
-        final api = _ListingsApi([
-          page,
-          {
-            ...page,
-            // A new held record must not disguise the lack of active-page progress.
-            'listings_on_hold': [_listing('3', active: 0)],
-          },
-        ]);
-        await expectLater(
-          MarketClient(api).myListings(_account(), count: 1),
-          throwsFormatException,
-        );
-        expect(api.starts, ['0', '1']);
-      },
-    );
-
-    test(
-      'an empty later page before the advertised total is an error',
-      () async {
-        final api = _ListingsApi([
-          {
-            'success': true,
-            'total_count': 2,
-            'listings': [_listing('1')],
-          },
-          {'success': true, 'total_count': 2, 'listings': []},
-        ]);
-        await expectLater(
-          MarketClient(api).myListings(_account(), count: 1),
-          throwsFormatException,
-        );
-        expect(api.starts, ['0', '1']);
-      },
-    );
-
-    test(
-      'partly overlapping final page must still satisfy unique total',
-      () async {
-        final api = _ListingsApi([
-          {
-            'success': true,
-            'total_count': 4,
-            'listings': [_listing('1'), _listing('2')],
-          },
-          {
-            'success': true,
-            'total_count': 4,
-            'listings': [_listing('2'), _listing('3')],
-          },
-        ]);
-        await expectLater(
-          MarketClient(api).myListings(_account(), count: 2),
-          throwsFormatException,
-        );
-      },
-    );
-
-    test('soft failure is not treated as an empty market', () async {
-      final api = _ListingsApi([
-        {'success': false},
-      ]);
-      await expectLater(
-        MarketClient(api).myListings(_account()),
-        throwsFormatException,
+        ]),
       );
     });
 
+    test('clamps the requested page size for each category', () async {
+      for (final (count, expected) in [(0, 1), (101, 100)]) {
+        final requests = <RequestOptions>[];
+        final client = _listingsClient({}, requests: requests);
+        await client.myListings(_account(), count: count);
+        expect(requests, hasLength(3));
+        for (final r in requests) {
+          expect(jsonDecode(r.queryParameters['qp'])[1], expected);
+        }
+      }
+    });
+
+    test('keeps active, inactive, held and pending records', () async {
+      final client = _listingsClient({
+        ('active', 0): _page([_row('1'), _row('4', status: null)]),
+        ('onhold', 0): _page([_row('2', status: 19)]),
+        ('pendingconfirmation', 0): _page([_row('3', status: 17)]),
+      });
+      final rows = await client.myListings(_account());
+      expect(
+        {for (final row in rows) row.listingId: row.state},
+        {
+          '1': MarketListingState.active,
+          '4': MarketListingState.inactive,
+          '2': MarketListingState.onHold,
+          '3': MarketListingState.pendingConfirmation,
+        },
+      );
+      expect(rows.singleWhere((r) => r.listingId == '2').holdUntil, 1900000000);
+    });
+
     test(
-      'successful empty market and empty array asset maps are supported',
+      'a status change in the active page prevents unsafe repricing',
       () async {
-        final api = _ListingsApi([
-          {
-            'success': true,
-            'listings': [],
-            'assets': [],
-            'listings_on_hold': [],
-            'listings_to_confirm': [],
-          },
+        final client = _listingsClient({
+          ('active', 0): _page([_row('1', status: 19), _row('2', status: 17)]),
+        });
+        final rows = await client.myListings(_account());
+        expect(rows.map((row) => row.state), [
+          MarketListingState.onHold,
+          MarketListingState.pendingConfirmation,
         ]);
-        expect(await MarketClient(api).myListings(_account()), isEmpty);
+        expect(rows.any((row) => row.canReprice), isFalse);
       },
     );
+
+    test(
+      'joins each listing to its own description and original price',
+      () async {
+        final client = _listingsClient({
+          ('active', 0): _page([_row('1000'), _row('1002')]),
+        });
+        final rows = await client.myListings(_account());
+        expect(rows.map((r) => r.name), ['Test item 1000', 'Test item 1002']);
+        final first = rows.first;
+        expect(first.appid, 730);
+        expect(first.marketHashName, 'Item 1000');
+        expect(first.iconUrl, endsWith('/icon1000'));
+        expect(first.createdAt, 1795989676);
+        expect(first.buyerPrice, 81);
+        expect(first.sellerReceives, 71);
+        expect(first.originalUnitPrice, 71);
+        expect(first.listingCurrencyId, 2001);
+        expect(first.currency, 1);
+      },
+    );
+
+    test(
+      'adds Steam and publisher fees when the total fee is absent',
+      () async {
+        final row = _row('1000');
+        row['listing'].remove('fee');
+        final client = _listingsClient({
+          ('active', 0): _page([row]),
+        });
+        final listing = (await client.myListings(_account())).single;
+        expect(listing.priceAvailable, isTrue);
+        expect(listing.fee, 10);
+        expect(listing.buyerPrice, 81);
+        expect(listing.sellerReceives, 71);
+      },
+    );
+
+    test('pending overrides held and held overrides active by ID', () async {
+      final client = _listingsClient({
+        ('active', 0): _page([_row('1'), _row('2')]),
+        ('onhold', 0): _page([_row('1', status: 19), _row('2', status: 19)]),
+        ('pendingconfirmation', 0): _page([_row('2', status: 17)]),
+      });
+      final rows = await client.myListings(_account());
+      expect(rows, hasLength(2));
+      expect(
+        {for (final row in rows) row.listingId: row.state},
+        {
+          '1': MarketListingState.onHold,
+          '2': MarketListingState.pendingConfirmation,
+        },
+      );
+    });
+
+    test('paginates each category by its own returned row count', () async {
+      final requests = <RequestOptions>[];
+      final client = _listingsClient({
+        ('active', 0): _page([_row('1'), _row('2')], total: 3),
+        ('active', 2): _page([_row('3')], total: 3),
+        ('onhold', 0): _page([_row('4', status: 19)], total: 2),
+        ('onhold', 1): _page([_row('5', status: 19)], total: 2),
+        ('pendingconfirmation', 0): _page([_row('6', status: 17)], total: 2),
+        ('pendingconfirmation', 1): _page([_row('7', status: 17)], total: 2),
+      }, requests: requests);
+      final rows = await client.myListings(_account(), count: 50);
+      expect(
+        rows.map((r) => r.listingId),
+        unorderedEquals(['1', '2', '3', '4', '5', '6', '7']),
+      );
+      final pages = requests.map((r) {
+        final qp = jsonDecode(r.queryParameters['qp']);
+        return (qp[2]['category'], qp[0]);
+      }).toList();
+      expect(pages.take(2), [('active', 0), ('active', 2)]);
+      expect(
+        pages.skip(2).take(2),
+        unorderedEquals([('onhold', 0), ('pendingconfirmation', 0)]),
+      );
+      expect(
+        pages.skip(4),
+        unorderedEquals([('onhold', 1), ('pendingconfirmation', 1)]),
+      );
+    });
+
+    test('reads legacy action pages with rgListings and bMore', () async {
+      for (final hasTotal in [true, false]) {
+        final client = _listingsClient({
+          for (final start in [0, 1])
+            ('active', start): {
+              'eResult': 1,
+              'rgListings': [_row('${start + 1}')],
+              if (hasTotal) 'cTotalListings': 2,
+              'bMore': start == 0,
+            },
+        });
+        final result = await client.myListings(_account(), count: 1);
+        expect(result.map((l) => l.listingId), ['1', '2']);
+      }
+    });
+
+    test('repeated intermediate and final pages fail immediately', () async {
+      for (final total in [5, 2]) {
+        final requests = <RequestOptions>[];
+        final page = _page([_row('1')], total: total);
+        final client = _listingsClient({
+          ('active', 0): page,
+          ('active', 1): page,
+        }, requests: requests);
+        await expectLater(
+          client.myListings(_account(), count: 1),
+          throwsFormatException,
+        );
+        expect(requests, hasLength(2));
+      }
+    });
+
+    test('an empty later page before the advertised total fails', () async {
+      final client = _listingsClient({
+        ('onhold', 0): _page([_row('2', status: 19)], total: 2),
+        ('onhold', 1): _page([], total: 2),
+      });
+      await expectLater(client.myListings(_account()), throwsFormatException);
+    });
+
+    test(
+      'partly overlapping final pages fail the unique count check',
+      () async {
+        final client = _listingsClient({
+          ('active', 0): _page([_row('1'), _row('2')], total: 4),
+          ('active', 2): _page([_row('2'), _row('3')], total: 4),
+        });
+        await expectLater(
+          client.myListings(_account(), count: 2),
+          throwsFormatException,
+        );
+      },
+    );
+
+    test('a missing access token stops before the first request', () async {
+      final requests = <RequestOptions>[];
+      final client = _listingsClient({}, requests: requests);
+      await expectLater(
+        client.myListings(_account()..session.accessToken = null),
+        throwsA(isA<MissingAccessTokenException>()),
+      );
+      expect(requests, isEmpty);
+    });
+
+    test('an expired session requests reauthentication', () async {
+      final requests = <RequestOptions>[];
+      final client = _listingsClient({
+        ('active', 0): {'eResult': 21, 'rgItems': [], 'cTotal': 0},
+      }, requests: requests);
+      await expectLater(
+        client.myListings(_account()),
+        throwsA(isA<CommunityAuthException>()),
+      );
+      expect(requests, hasLength(1));
+    });
+
+    test('a rate limit in a later category fails the entire read', () async {
+      final client = _listingsClient({
+        ('active', 0): _page([_row('1')]),
+        ('pendingconfirmation', 0): {'eResult': 84, 'rgItems': [], 'cTotal': 0},
+      });
+      await expectLater(
+        client.myListings(_account()),
+        throwsA(
+          isA<SteamApiException>().having((e) => e.eresult, 'rate limit', 84),
+        ),
+      );
+    });
+
+    test('soft failures and malformed pages cannot look empty', () async {
+      for (final data in [
+        {'eResult': 2, 'rgItems': [], 'cTotal': 0},
+        {'eResult': 1},
+        {'eResult': 1, 'cTotal': 2},
+        {'eResult': 1, 'rgItems': {}, 'cTotal': 0},
+        _page([], total: -1),
+        _page([null]),
+        _page([
+          {'listing': {}},
+        ]),
+        _page([_row('bad-id')]),
+        _page([_row('1'), _row('1')]),
+      ]) {
+        final client = _listingsClient({('active', 0): data});
+        await expectLater(
+          client.myListings(_account()),
+          throwsFormatException,
+          reason: '$data',
+        );
+      }
+    });
+
+    test('an explicit zero total also permits an omitted rgItems', () async {
+      final client = _listingsClient({
+        ('active', 0): {'eResult': 1, 'cTotal': 0},
+      });
+      expect(await client.myListings(_account()), isEmpty);
+    });
   });
 }

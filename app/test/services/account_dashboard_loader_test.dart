@@ -50,7 +50,9 @@ ResponseBody _success(RequestOptions request) =>
         'var g_rgWalletInfo = {"wallet_currency":23,"wallet_balance":12345};',
         200,
       )
-    : _json({'success': true, 'listings': [], 'total_count': 0});
+    : _json({
+        'data': {'eResult': 1, 'rgItems': [], 'cTotal': 0},
+      });
 ResponseBody _summaries(RequestOptions request) {
   if (request.uri.path.endsWith('/friends/')) {
     return ResponseBody.fromString('''
@@ -303,8 +305,23 @@ void main() {
       _flush(clock);
       expect(adapter.requests.map((r) => r.uri.path), [
         '/profiles/76561198000000001/inventory/',
-        '/market/mylistings/',
+        '/market/actions',
+        '/market/actions',
+        '/market/actions',
       ]);
+      final categories = adapter.requests.skip(1).map((request) {
+        expect(request.queryParameters['q'], 'QueryMyListings');
+        final qp = jsonDecode(request.queryParameters['qp']);
+        expect(qp[0], 0);
+        expect(qp[1], 100);
+        expect(qp[2]['bGetAllData'], isTrue);
+        return qp[2]['category'];
+      }).toList();
+      expect(categories.first, 'active');
+      expect(
+        categories.skip(1),
+        unorderedEquals(['onhold', 'pendingconfirmation']),
+      );
       expect(lease.data.wallet.loading, isTrue);
       expect(lease.data.listings.value, isEmpty);
       expect(lease.data.listings.loading, isFalse);
@@ -318,7 +335,7 @@ void main() {
         adapter.cancelled,
         contains('/profiles/76561198000000001/inventory/'),
       );
-      expect(adapter.requests, hasLength(2), reason: 'No offline retry/login');
+      expect(adapter.requests, hasLength(4), reason: 'No offline retry/login');
       lease.release();
       loader.clear();
     });
@@ -405,7 +422,7 @@ void main() {
         adapter.respond = _success;
         lease = open();
         _flush(clock);
-        expect(adapter.requests, hasLength(6));
+        expect(adapter.requests, hasLength(10));
         expect(lease.data.wallet.failed, isFalse);
         expect(lease.data.listings.failed, isFalse);
         expect(lease.data.wallet.checkedAt, isNot(checkedAt));
@@ -452,7 +469,7 @@ void main() {
         adapter.respond = (_) => throw TimeoutException('Offline');
         lease = open();
         _flush(clock);
-        expect(adapter.requests, hasLength(4));
+        expect(adapter.requests, hasLength(6));
         expect(lease.data.wallet.failed, isTrue);
         expect(lease.data.wallet.value?.balance, 12345);
         expect(lease.data.listings.value, isEmpty);
@@ -689,7 +706,7 @@ void main() {
         listings: true,
       );
       _flush(clock);
-      expect(adapter.requests, hasLength(5));
+      expect(adapter.requests, hasLength(7));
       reopened.release();
       loader.clear();
     });
@@ -726,16 +743,22 @@ void main() {
       fakeAsync((clock) {
         final (adapter, loader, _) = _loader(clock);
         adapter.respond = (request) {
-          if (request.queryParameters['start'] == '0') {
+          if (jsonDecode(request.queryParameters['qp'])[0] == 0) {
             return _json({
-              'success': true,
-              'total_count': 2,
-              'listings': [
-                {
-                  'listingid': '123',
-                  'asset': {'appid': 730, 'name': 'Synthetic'},
-                },
-              ],
+              'data': {
+                'eResult': 1,
+                'cTotal': 2,
+                'rgItems': [
+                  {
+                    'listing': {
+                      'listingid': '123',
+                      'active': true,
+                      'asset': {'appid': 730},
+                    },
+                    'description': {'appid': 730, 'name': 'Synthetic'},
+                  },
+                ],
+              },
             });
           }
           return Completer<ResponseBody>().future;
@@ -743,6 +766,11 @@ void main() {
         final lease = loader.acquire(_account(), wallet: false, listings: true);
         _flush(clock);
         expect(adapter.requests, hasLength(2));
+        expect(jsonDecode(adapter.requests.last.queryParameters['qp']), [
+          1,
+          100,
+          {'category': 'active', 'bGetAllData': true},
+        ]);
         final tokens = adapter.requests.map((r) => r.cancelToken).toSet();
         expect(tokens, hasLength(1));
         expect(tokens.single, isNotNull);
