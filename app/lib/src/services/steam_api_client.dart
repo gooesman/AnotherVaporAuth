@@ -395,9 +395,9 @@ class SteamApiClient {
       dlog('  ✗ $path HTTP $status (stale session?)');
       throw CommunityAuthException(status, path);
     }
+    if (status == 429) _gateCommunityStatus(resp, path);
     if (status >= 400) {
-      throw SteamApiException(status == 429 ? 84 : 2, 'HTTP $status', path,
-          httpStatus: status);
+      throw SteamApiException(2, 'HTTP $status', path, httpStatus: status);
     }
     final body = resp.data ?? '';
     dlog('← $path  HTTP ${resp.statusCode}  ${body.length}B');

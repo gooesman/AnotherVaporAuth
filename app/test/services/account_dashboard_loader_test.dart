@@ -44,15 +44,51 @@ ResponseBody _json(Map<String, Object?> body, [int status = 200]) =>
         'content-type': ['application/json'],
       },
     );
-ResponseBody _success(RequestOptions request) =>
-    request.uri.path.endsWith('/inventory/')
-    ? ResponseBody.fromString(
-        'var g_rgWalletInfo = {"wallet_currency":23,"wallet_balance":12345};',
-        200,
-      )
-    : _json({
-        'data': {'eResult': 1, 'rgItems': [], 'cTotal': 0},
-      });
+const _listingPath = '/market/activelistings';
+const _emptyPage = {'eResult': 1, 'rgItems': [], 'cTotal': 0};
+
+ResponseBody _listingPage(
+  RequestOptions request, {
+  List<String> categories = const ['active', 'onhold', 'pendingconfirmation'],
+}) {
+  final steamId = RegExp(
+    r'steamLoginSecure=(\d+)',
+  ).firstMatch(request.headers['Cookie'] as String)!.group(1)!;
+  final queries = [
+    for (final category in categories)
+      {
+        'queryKey': [
+          'listings',
+          {'category': category, 'bGetAllData': true},
+          0,
+          50,
+        ],
+        'state': {'status': 'success', 'data': _emptyPage},
+      },
+  ];
+  final page = jsonEncode({
+    'UserConfig': {'logged_in': true, 'steamid': steamId},
+    'renderContext': {
+      'queryData': jsonEncode({'queries': queries}),
+    },
+  });
+  return ResponseBody.fromString(
+    '<script id="valve-ssr-data" type="application/json">$page</script>',
+    200,
+  );
+}
+
+ResponseBody _success(RequestOptions request) {
+  if (request.uri.path == _listingPath) return _listingPage(request);
+  if (request.uri.path.endsWith('/inventory/')) {
+    return ResponseBody.fromString(
+      'var g_rgWalletInfo = {"wallet_currency":23,"wallet_balance":12345};',
+      200,
+    );
+  }
+  return _json({'data': _emptyPage});
+}
+
 ResponseBody _summaries(RequestOptions request) {
   if (request.uri.path.endsWith('/friends/')) {
     return ResponseBody.fromString('''
@@ -122,11 +158,19 @@ void main() {
     fakeAsync((clock) {
       const gap = Duration(milliseconds: 750);
       final (adapter, loader, _) = _loader(clock, listingInterval: gap);
+      adapter.respond = (request) => request.uri.path == _listingPath
+          ? _listingPage(request, categories: ['active'])
+          : _success(request);
       final lease = loader.acquire(_account(), wallet: false, listings: true);
       _flush(clock);
-      expect(adapter.requests, hasLength(1));
+      expect(adapter.requests.single.uri.path, _listingPath);
+      expect(adapter.requests.single.uri.queryParameters['l'], 'english');
       clock.elapse(gap);
       expect(adapter.requests, hasLength(2));
+      final next = adapter.requests.last;
+      expect(next.uri.path, '/market/actions');
+      expect(next.queryParameters['q'], 'QueryMyListings');
+      expect(jsonDecode(next.queryParameters['qp'])[2]['category'], 'onhold');
       lease.release();
       clock.elapse(gap);
       expect(adapter.requests, hasLength(2));
@@ -166,13 +210,17 @@ void main() {
           listings: true,
         );
         _flush(clock);
-        expect(adapter.requests, hasLength(4));
+        expect(adapter.requests, hasLength(2));
         expect(other.data.listings.value, isEmpty);
         clock.elapse(const Duration(seconds: 1));
-        expect(adapter.requests, hasLength(4), reason: 'no automatic retry');
+        expect(adapter.requests, hasLength(2), reason: 'no automatic retry');
         second.refresh();
         _flush(clock);
-        expect(adapter.requests, hasLength(7));
+        expect(adapter.requests.map((r) => r.uri.path), [
+          _listingPath,
+          _listingPath,
+          _listingPath,
+        ]);
         expect(second.data.listings.failed, isFalse);
         other.release();
         second.release();
@@ -188,14 +236,16 @@ void main() {
       final home = loader.acquire(account, wallet: true, listings: true);
       final other = loader.acquire(_account(2), wallet: false, listings: true);
       _flush(clock);
-      expect(adapter.requests, hasLength(7));
+      expect(adapter.requests, hasLength(3));
+      expect(home.data.listings.value, isEmpty);
       loader.invalidateListings(account);
       expect(home.data.wallet.value?.balance, 12345);
       expect(home.data.listings.value, isNull);
       expect(other.data.listings.value, isEmpty);
       home.data.load();
       _flush(clock);
-      expect(adapter.requests, hasLength(10));
+      expect(adapter.requests, hasLength(4));
+      expect(adapter.requests.last.uri.path, _listingPath);
       expect(home.data.listings.value, isEmpty);
       home.release();
       other.release();
@@ -384,18 +434,24 @@ void main() {
     fakeAsync((clock) {
       final (adapter, loader, _) = _loader(clock);
       final pending = Completer<ResponseBody>();
-      adapter.respond = (request) => request.uri.path.endsWith('/inventory/')
-          ? pending.future
-          : _success(request);
+      adapter.respond = (request) {
+        if (request.uri.path.endsWith('/inventory/')) return pending.future;
+        // Older pages have no embedded queries, so all groups must be fetched.
+        if (request.uri.path == _listingPath) {
+          return ResponseBody.fromString('<html></html>', 200);
+        }
+        return _success(request);
+      };
       final lease = loader.acquire(_account(), wallet: true, listings: true);
       _flush(clock);
       expect(adapter.requests.map((r) => r.uri.path), [
         '/profiles/76561198000000001/inventory/',
+        _listingPath,
         '/market/actions',
         '/market/actions',
         '/market/actions',
       ]);
-      final categories = adapter.requests.skip(1).map((request) {
+      final categories = adapter.requests.skip(2).map((request) {
         expect(request.queryParameters['q'], 'QueryMyListings');
         final qp = jsonDecode(request.queryParameters['qp']);
         expect(qp[0], 0);
@@ -421,7 +477,7 @@ void main() {
         adapter.cancelled,
         contains('/profiles/76561198000000001/inventory/'),
       );
-      expect(adapter.requests, hasLength(4), reason: 'No offline retry/login');
+      expect(adapter.requests, hasLength(5), reason: 'No offline retry/login');
       lease.release();
       loader.clear();
     });
@@ -508,7 +564,7 @@ void main() {
         adapter.respond = _success;
         lease = open();
         _flush(clock);
-        expect(adapter.requests, hasLength(10));
+        expect(adapter.requests, hasLength(6));
         expect(lease.data.wallet.failed, isFalse);
         expect(lease.data.listings.failed, isFalse);
         expect(lease.data.wallet.checkedAt, isNot(checkedAt));
@@ -555,7 +611,7 @@ void main() {
         adapter.respond = (_) => throw TimeoutException('Offline');
         lease = open();
         _flush(clock);
-        expect(adapter.requests, hasLength(6));
+        expect(adapter.requests, hasLength(4));
         expect(lease.data.wallet.failed, isTrue);
         expect(lease.data.wallet.value?.balance, 12345);
         expect(lease.data.listings.value, isEmpty);
@@ -792,7 +848,7 @@ void main() {
         listings: true,
       );
       _flush(clock);
-      expect(adapter.requests, hasLength(7));
+      expect(adapter.requests, hasLength(5));
       reopened.release();
       loader.clear();
     });
@@ -829,6 +885,12 @@ void main() {
       fakeAsync((clock) {
         final (adapter, loader, _) = _loader(clock);
         adapter.respond = (request) {
+          if (request.uri.path == _listingPath) {
+            return _listingPage(
+              request,
+              categories: ['onhold', 'pendingconfirmation'],
+            );
+          }
           if (jsonDecode(request.queryParameters['qp'])[0] == 0) {
             return _json({
               'data': {
@@ -851,7 +913,11 @@ void main() {
         };
         final lease = loader.acquire(_account(), wallet: false, listings: true);
         _flush(clock);
-        expect(adapter.requests, hasLength(2));
+        expect(adapter.requests.map((r) => r.uri.path), [
+          _listingPath,
+          '/market/actions',
+          '/market/actions',
+        ]);
         expect(jsonDecode(adapter.requests.last.queryParameters['qp']), [
           1,
           100,
@@ -868,7 +934,7 @@ void main() {
           isNull,
           reason: 'Partial counts are not complete counts',
         );
-        expect(adapter.cancelled, hasLength(2));
+        expect(adapter.cancelled, hasLength(3));
         lease.release();
         loader.clear();
       });

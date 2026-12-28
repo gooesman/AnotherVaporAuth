@@ -5,6 +5,14 @@ block followed by a 中文 block. The format follows
 [Keep a Changelog](https://keepachangelog.com/). This fork promotes verified
 preview builds through its [manual release process](docs/fork-releases.md).
 
+## [v1.6.4] — 2026-12-28 · Fork
+
+### Fixed
+- My Listings and the overview read the signed-in Steam listings page first and check the account ID. Only missing categories and additional pages need separate queries. Incomplete results stay read-only, with a dash for unknown counts.
+
+### 修复
+- 修复「我的出售」首次查询就被限流的问题。优先从 Steam 出售页读取三类挂单并核对账号，仅补查缺少的分类和后续分页。遇到限流时保留已读取的记录，未读完的分类显示「—」，列表完整后才开放改价和下架。
+
 ## [v1.6.3] — 2026-12-28 · Fork
 
 ### Fixed

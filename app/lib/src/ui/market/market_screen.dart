@@ -1279,11 +1279,11 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
             (error.eresult == 84 || error.httpStatus == 429);
         final cached = limited ? _lease?.data.listings : null;
         final hasPartial =
-            error is ListingsRateLimit && error.partial.isNotEmpty;
-        final partial = hasPartial
-            ? error.partial
-            : cached?.value ?? const <MarketListing>[];
-        final readOnly = limited && partial.isNotEmpty;
+            error is ListingsRateLimit &&
+            (error.partial.isNotEmpty || error.completed.isNotEmpty);
+        final completed = hasPartial ? error.completed : null;
+        final partial = hasPartial ? error.partial : cached?.value;
+        final readOnly = partial != null;
         if (error != null && !readOnly) {
           final auth = isAuthError(error);
           final message = switch (error) {
@@ -1309,14 +1309,28 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
             ),
           );
         }
-        final listings = snap.data ?? partial;
-        if (listings.isEmpty) {
+        final listings = snap.data ?? partial ?? const <MarketListing>[];
+        if (listings.isEmpty && !readOnly) {
           return _refreshable(_Centered(text: l.marketNoListings));
         }
-        final visible =
-            _filter == null || !listings.any((item) => item.state == _filter)
+        final counts = <MarketListingState, int>{};
+        for (final item in listings) {
+          counts[item.state] = (counts[item.state] ?? 0) + 1;
+        }
+
+        String countLabel(MarketListingState state) {
+          // Inactive rows come from the active listings query.
+          final category = state == MarketListingState.inactive
+              ? MarketListingState.active
+              : state;
+          if (completed != null && !completed.contains(category)) return '—';
+          return '${counts[state] ?? 0}';
+        }
+
+        final filter = counts.containsKey(_filter) ? _filter : null;
+        final visible = filter == null
             ? listings
-            : listings.where((item) => item.state == _filter).toList();
+            : listings.where((item) => item.state == filter).toList();
         final cancellable = listings
             .where((item) => item.state != MarketListingState.inactive)
             .toList();
@@ -1349,20 +1363,28 @@ class _MyListingsTabState extends ConsumerState<_MyListingsTab>
                 spacing: context.r(8),
                 runSpacing: context.r(4),
                 children: [
-                  ChoiceChip(
-                    label: Text('${l.marketListingsAll} (${listings.length})'),
-                    selected: _filter == null,
-                    onSelected: (_) => setState(() => _filter = null),
-                  ),
+                  if (listings.isNotEmpty)
+                    ChoiceChip(
+                      label: Text(
+                        hasPartial
+                            ? l.marketListingsAll
+                            : '${l.marketListingsAll} (${listings.length})',
+                      ),
+                      selected: filter == null,
+                      onSelected: (_) => setState(() => _filter = null),
+                    ),
                   for (final state in MarketListingState.values)
-                    if (listings.any((item) => item.state == state))
+                    if (counts.containsKey(state) ||
+                        (readOnly && state != MarketListingState.inactive))
                       ChoiceChip(
                         label: Text(
                           '${marketListingStateLabel(l, state)} '
-                          '(${listings.where((item) => item.state == state).length})',
+                          '(${countLabel(state)})',
                         ),
-                        selected: _filter == state,
-                        onSelected: (_) => setState(() => _filter = state),
+                        selected: filter == state,
+                        onSelected: counts.containsKey(state)
+                            ? (_) => setState(() => _filter = state)
+                            : null,
                       ),
                   if (!readOnly && cancellable.isNotEmpty)
                     OutlinedButton(

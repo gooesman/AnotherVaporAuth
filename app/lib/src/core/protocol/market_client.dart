@@ -60,15 +60,20 @@ enum ListingPriceResult {
 /// A throttled listing snapshot is for display only, never a batch input.
 class ListingsRateLimit extends SteamApiException {
   final List<MarketListing> partial;
-  ListingsRateLimit(SteamApiException cause, Iterable<MarketListing> rows)
-    : partial = List.unmodifiable(rows),
-      super(
-        84,
-        cause.message,
-        cause.method,
-        httpStatus: cause.httpStatus,
-        retryAfter: cause.retryAfter,
-      );
+  final Set<MarketListingState> completed;
+  ListingsRateLimit(
+    SteamApiException cause,
+    Iterable<MarketListing> rows, {
+    Set<MarketListingState> completed = const {},
+  }) : partial = List.unmodifiable(rows),
+       completed = Set.unmodifiable(completed),
+       super(
+         84,
+         cause.message,
+         cause.method,
+         httpStatus: cause.httpStatus,
+         retryAfter: cause.retryAfter,
+       );
 }
 
 /// Steam Community Market operations for one account: price lookup, listing an
@@ -272,8 +277,15 @@ class MarketClient {
     return result;
   }
 
-  /// Space out starts, including paginated reads. A rate limit stops the
-  /// sequence before any other categories are sent.
+  static const _categories = {
+    'active': MarketListingState.active,
+    'onhold': MarketListingState.onHold,
+    'pendingconfirmation': MarketListingState.pendingConfirmation,
+  };
+  static const _listingPage = '/market/activelistings';
+
+  /// Use the first page of each category embedded in Steam's signed-in page.
+  /// Query individual actions only for absent categories or later pages.
   Future<List<MarketListing>> myListings(
     SteamGuardAccount account, {
     int count = 100,
@@ -281,82 +293,154 @@ class MarketClient {
     requireAccessToken(account);
     final cookies = communityCookies(account);
     final size = count.clamp(1, 100);
-    final all = <String, MarketListing>{};
-    final started = Stopwatch();
+    final groups = {
+      for (final key in _categories.keys) key: <String, MarketListing>{},
+    };
+    final completed = <MarketListingState>{};
+    // Later states override earlier ones if a listing moved between reads.
+    Iterable<MarketListing> merged() =>
+        {for (final group in groups.values) ...group}.values;
+
+    final started = Stopwatch()..start();
     try {
-      for (final category in ['active', 'onhold', 'pendingconfirmation']) {
-        // Later categories override duplicate active entries.
-        all.addAll(await _listingCategory(category, size, cookies, started));
+      final html = await api.communityGetText(
+        _listingPage,
+        query: {'l': api.steamLanguage},
+        cookies: cookies,
+      );
+      final pages = _listingPages(html, account.steamId);
+      // Consume all embedded pages before deciding what still needs HTTP.
+      var limited = false;
+      for (final entry in _categories.entries) {
+        final page = pages[entry.key];
+        if (page == null) continue;
+        if (asInt(page['eResult']) == 84) {
+          limited = true;
+        } else if (_appendListings(page, entry.key, groups[entry.key]!)) {
+          completed.add(entry.value);
+        }
       }
-      return all.values.toList();
+      if (limited) throw SteamApiException(84, 'Steam rate limit', _listingPage);
+
+      for (final entry in _categories.entries) {
+        if (completed.contains(entry.value)) continue;
+        final category = entry.key;
+        final group = groups[category]!;
+        while (true) {
+          final wait = listingInterval - started.elapsed;
+          if (wait > Duration.zero) await Future<void>.delayed(wait);
+          final cancelled = SteamRequestScope.currentCancelToken?.cancelError;
+          if (cancelled != null) throw cancelled;
+          started.reset();
+          final response = await api.communityGetJson('/market/actions', {
+            'q': 'QueryMyListings',
+            'qp': jsonEncode([
+              group.length,
+              size,
+              {'category': category, 'bGetAllData': true},
+            ]),
+            'l': api.steamLanguage,
+          }, cookies: cookies);
+          if (response['needauth'] == true || response['needsauth'] == true) {
+            throw CommunityAuthException(401, '/market/actions');
+          }
+          if (_appendListings(response['data'], category, group)) break;
+        }
+        completed.add(entry.value);
+      }
+      return merged().toList();
     } on SteamApiException catch (error) {
       if (error.eresult != 84 && error.httpStatus != 429) rethrow;
-      throw ListingsRateLimit(error, all.values);
+      throw ListingsRateLimit(error, merged(), completed: completed);
     }
   }
 
-  Future<Map<String, MarketListing>> _listingCategory(
-    String category,
-    int size,
-    Map<String, String> cookies,
-    Stopwatch started,
-  ) async {
-    const path = '/market/actions';
-    final listings = <String, MarketListing>{};
-    while (true) {
-      if (started.isRunning) {
-        final wait = listingInterval - started.elapsed;
-        if (wait > Duration.zero) await Future<void>.delayed(wait);
-        final cancelled = SteamRequestScope.currentCancelToken?.cancelError;
-        if (cancelled != null) throw cancelled;
+  static final _ssrScript = RegExp(
+    r'''<script\b[^>]*\sid\s*=\s*["']valve-ssr-data["'][^>]*>''',
+    caseSensitive: false,
+  );
+
+  /// Decode only Valve's JSON bootstrap, never scripts or rendered item text.
+  static Map<String, Map> _listingPages(String html, int steamId) {
+    final script = _ssrScript.firstMatch(html);
+    if (script == null) return const {};
+    final end = html.indexOf('</script>', script.end);
+    if (end < 0) throw const FormatException('Truncated market page');
+    final root = jsonDecode(html.substring(script.end, end));
+    final user = root is Map ? root['UserConfig'] : null;
+    if (user is! Map ||
+        user['logged_in'] != true ||
+        user['steamid'].toString() != steamId.toString()) {
+      throw CommunityAuthException(401, _listingPage);
+    }
+    final context = root['renderContext'];
+    final encoded = context is Map ? context['queryData'] : null;
+    final cache = encoded is String ? jsonDecode(encoded) : encoded;
+    final queries = cache is Map ? cache['queries'] : null;
+    if (queries is! List) return const {};
+    final pages = <String, Map>{};
+    for (final query in queries.whereType<Map>()) {
+      final key = query['queryKey'];
+      if (key is! List ||
+          key.length != 4 ||
+          key.first != 'listings' ||
+          key[2] != 0 ||
+          key[1] is! Map) {
+        continue;
       }
-      started
-        ..reset()
-        ..start();
-      final response = await api.communityGetJson(path, {
-        'q': 'QueryMyListings',
-        'qp': jsonEncode([
-          listings.length,
-          size,
-          {'category': category, 'bGetAllData': true},
-        ]),
-        'l': api.steamLanguage,
-      }, cookies: cookies);
-      final data = response['data'];
-      final result = data is Map ? asInt(data['eResult']) : 0;
-      if (result == 21 ||
-          response['needauth'] == true ||
-          response['needsauth'] == true) {
-        throw CommunityAuthException(401, path);
+      final options = key[1] as Map;
+      final category = options['category'];
+      // Summary entries have the same key except for bGetAllData.
+      if (options['bGetAllData'] != true || !_categories.containsKey(category)) {
+        continue;
       }
-      if (result == 84) throw SteamApiException(84, 'Steam rate limit', path);
-      if (data is! Map || result != 1) {
-        throw const FormatException('Steam market listings are unavailable.');
-      }
-      final total = asIntOrNull(data['cTotal'] ?? data['cTotalListings']);
-      final rows =
-          data['rgItems'] ??
-          data['rgListings'] ??
-          (total == 0 ? const [] : null);
-      final more = data['bMore'] == true || asInt(data['bMore']) == 1;
-      if (rows is! List ||
-          (total == null && !data.containsKey('bMore')) ||
-          (total != null && listings.length + rows.length > total)) {
-        throw const FormatException('Invalid Steam listing page.');
-      }
-      for (final row in rows) {
-        final item = _parseListing(row, category);
-        if (listings.containsKey(item.listingId)) {
-          throw const FormatException('Duplicate Steam listing in category.');
-        }
-        listings[item.listingId] = item;
-      }
-      // Never enable bulk cancellation from a partial result.
-      if (total != null ? listings.length == total : !more) return listings;
-      if (rows.isEmpty) {
-        throw const FormatException('Steam market pagination ended early.');
+      final state = query['state'];
+      if (state is! Map) continue;
+      final data = state['data'];
+      if (data is! Map) continue;
+      final result = asInt(data['eResult']);
+      if (state['status'] == 'success' || result == 84 || result == 21) {
+        pages[category] = data;
       }
     }
+    return pages;
+  }
+
+  /// Returns true only when all rows for this category are accounted for.
+  static bool _appendListings(
+    Object? data,
+    String category,
+    Map<String, MarketListing> listings,
+  ) {
+    final result = data is Map ? asInt(data['eResult']) : 0;
+    if (result == 21) throw CommunityAuthException(401, '/market/actions');
+    if (result == 84) {
+      throw SteamApiException(84, 'Steam rate limit', '/market/actions');
+    }
+    if (data is! Map || result != 1) {
+      throw const FormatException('Steam market listings are unavailable.');
+    }
+    final total = asIntOrNull(data['cTotal'] ?? data['cTotalListings']);
+    final rows =
+        data['rgItems'] ?? data['rgListings'] ?? (total == 0 ? const [] : null);
+    final more = data['bMore'] == true || asInt(data['bMore']) == 1;
+    if (rows is! List ||
+        (total == null && !data.containsKey('bMore')) ||
+        (total != null && listings.length + rows.length > total)) {
+      throw const FormatException('Invalid Steam listing page.');
+    }
+    for (final row in rows) {
+      final item = _parseListing(row, category);
+      if (listings.containsKey(item.listingId)) {
+        throw const FormatException('Duplicate Steam listing in category.');
+      }
+      listings[item.listingId] = item;
+    }
+    if (total != null ? listings.length == total : !more) return true;
+    if (rows.isEmpty) {
+      throw const FormatException('Steam market pagination ended early.');
+    }
+    return false;
   }
 
   static MarketListing _parseListing(Object? row, String category) {

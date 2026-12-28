@@ -60,15 +60,58 @@ Map<String, dynamic> _page(List<Object?> rows, {int? total}) => {
   'cTotal': total ?? rows.length,
 };
 
+String _listingHtml(
+  Map<String, Map<String, dynamic>> pages, {
+  bool loggedIn = true,
+  String steamId = '76561198000000123',
+  String? summary,
+}) {
+  final data = jsonEncode({
+    'UserConfig': {'logged_in': loggedIn, 'steamid': steamId},
+    'renderContext': {
+      'queryData': jsonEncode({
+        'queries': [
+          for (final entry in pages.entries)
+            {
+              'queryKey': [
+                'listings',
+                {'category': entry.key, 'bGetAllData': entry.key != summary},
+                0,
+                50,
+              ],
+              'state': {'status': 'success', 'data': entry.value},
+            },
+        ],
+      }),
+    },
+  });
+  return '<script id="valve-ssr-data" type="application/json">$data</script>';
+}
+
 MarketClient _listingsClient(
   Map<(String, int), Map<String, dynamic>> pages, {
   List<RequestOptions>? requests,
+  String html = '<html></html>',
+  int? retryAfter,
 }) {
   final dio = Dio()
     ..interceptors.add(
       InterceptorsWrapper(
         onRequest: (r, h) {
           requests?.add(r);
+          if (r.uri.path == '/market/activelistings') {
+            h.resolve(
+              Response<String>(
+                requestOptions: r,
+                statusCode: retryAfter == null ? 200 : 429,
+                headers: Headers.fromMap({
+                  if (retryAfter != null) 'retry-after': ['$retryAfter'],
+                }),
+                data: html,
+              ),
+            );
+            return;
+          }
           final qp = jsonDecode(r.queryParameters['qp']);
           final page = pages[(qp[2]['category'], qp[0])] ?? _page([]);
           h.resolve(
@@ -263,12 +306,156 @@ void main() {
       },
     );
 
-    test('requests all three categories for the selected account', () async {
+    test('a complete market page needs no further requests', () async {
+      final requests = <RequestOptions>[];
+      final html = _listingHtml({
+        'active': _page([_row('1')]),
+        'onhold': _page([_row('2', status: 19)]),
+        'pendingconfirmation': _page([_row('3', status: 17)]),
+      });
+      final client = _listingsClient({}, html: html, requests: requests);
+      final rows = await client.myListings(_account());
+      expect(
+        rows.map((row) => row.listingId),
+        unorderedEquals(['1', '2', '3']),
+      );
+      final r = requests.single;
+      expect(r.method, 'GET');
+      expect(r.uri.host, 'steamcommunity.com');
+      expect(r.uri.path, '/market/activelistings');
+      expect(r.uri.queryParameters, {'l': 'english'});
+      expect(
+        r.headers['Cookie'],
+        contains('steamLoginSecure=76561198000000123||tok'),
+      );
+    });
+
+    test('continues from actual page length and replaces summaries', () async {
+      final requests = <RequestOptions>[];
+      final html = _listingHtml({
+        'active': _page([_row('1')], total: 2),
+        'onhold': _page([]),
+        'pendingconfirmation': _page([]),
+      }, summary: 'pendingconfirmation');
+      final client = _listingsClient(
+        {
+          ('active', 1): _page([_row('2')], total: 2),
+          ('pendingconfirmation', 0): _page([_row('3', status: 17)]),
+        },
+        html: html,
+        requests: requests,
+      );
+      final rows = await client.myListings(_account());
+      expect(
+        rows.map((row) => row.listingId),
+        unorderedEquals(['1', '2', '3']),
+      );
+      expect(requests.skip(1).map((r) => jsonDecode(r.queryParameters['qp'])), [
+        [
+          1,
+          100,
+          {'category': 'active', 'bGetAllData': true},
+        ],
+        [
+          0,
+          100,
+          {'category': 'pendingconfirmation', 'bGetAllData': true},
+        ],
+      ]);
+    });
+
+    test('rejects signed-out and mismatched pages before querying', () async {
+      for (final html in [
+        _listingHtml({}, loggedIn: false),
+        _listingHtml({}, steamId: '76561198000000124'),
+      ]) {
+        final requests = <RequestOptions>[];
+        final client = _listingsClient({}, html: html, requests: requests);
+        await expectLater(
+          client.myListings(_account()),
+          throwsA(isA<CommunityAuthException>()),
+        );
+        expect(requests, hasLength(1));
+      }
+    });
+
+    test('HTTP 429 on the market page retains the server delay', () async {
+      final requests = <RequestOptions>[];
+      final client = _listingsClient({}, retryAfter: 23, requests: requests);
+      await expectLater(
+        client.myListings(_account()),
+        throwsA(
+          isA<ListingsRateLimit>()
+              .having((e) => e.retryAfter, 'wait', const Duration(seconds: 23))
+              .having((e) => e.completed, 'completed', isEmpty),
+        ),
+      );
+      expect(requests, hasLength(1));
+    });
+
+    test('rate limited page data stops missing category requests', () async {
+      final requests = <RequestOptions>[];
+      final html = _listingHtml({
+        'active': {'eResult': 84},
+        'onhold': _page([_row('2', status: 19)]),
+      });
+      final client = _listingsClient({}, html: html, requests: requests);
+      await expectLater(
+        client.myListings(_account()),
+        throwsA(
+          isA<ListingsRateLimit>()
+              .having((e) => e.completed, 'complete', {MarketListingState.onHold})
+              .having((e) => e.partial.single.listingId, 'held row', '2'),
+        ),
+      );
+      expect(requests, hasLength(1));
+    });
+
+    test('a truncated market page is not an empty listing result', () async {
+      final requests = <RequestOptions>[];
+      final html = _listingHtml({'active': _page([])}).split('</script>').first;
+      final client = _listingsClient({}, html: html, requests: requests);
+      await expectLater(client.myListings(_account()), throwsFormatException);
+      expect(requests, hasLength(1));
+    });
+
+    test(
+      'throttling keeps empty categories and partially loaded rows',
+      () async {
+        final requests = <RequestOptions>[];
+        final html = _listingHtml({
+          'active': _page([]),
+          'onhold': _page([_row('4', status: 19)], total: 2),
+        });
+        final client = _listingsClient(
+          {
+            ('onhold', 1): {'eResult': 84},
+          },
+          html: html,
+          requests: requests,
+        );
+        await expectLater(
+          client.myListings(_account()),
+          throwsA(
+            isA<ListingsRateLimit>()
+                .having((e) => e.completed, 'completed', {
+                  MarketListingState.active,
+                })
+                .having((e) => e.partial.single.listingId, 'held row', '4'),
+          ),
+        );
+        expect(requests, hasLength(2));
+      },
+    );
+
+    test('queries all three categories on a page without SSR data', () async {
       final requests = <RequestOptions>[];
       final client = _listingsClient({}, requests: requests);
       expect(await client.myListings(_account()), isEmpty);
-      expect(requests, hasLength(3));
-      for (final r in requests) {
+      expect(requests.first.uri.path, '/market/activelistings');
+      final actions = requests.skip(1);
+      expect(actions, hasLength(3));
+      for (final r in actions) {
         expect(r.method, 'GET');
         expect(r.uri.host, 'steamcommunity.com');
         expect(r.uri.path, '/market/actions');
@@ -285,7 +472,7 @@ void main() {
         expect(r.uri.query, isNot(contains('tok')));
       }
       expect(
-        requests.map((r) => jsonDecode(r.queryParameters['qp'])),
+        actions.map((r) => jsonDecode(r.queryParameters['qp'])),
         unorderedEquals([
           for (final category in ['active', 'onhold', 'pendingconfirmation'])
             [
@@ -302,8 +489,8 @@ void main() {
         final requests = <RequestOptions>[];
         final client = _listingsClient({}, requests: requests);
         await client.myListings(_account(), count: count);
-        expect(requests, hasLength(3));
-        for (final r in requests) {
+        expect(requests, hasLength(4));
+        for (final r in requests.skip(1)) {
           expect(jsonDecode(r.queryParameters['qp'])[1], expected);
         }
       }
@@ -412,7 +599,7 @@ void main() {
         rows.map((r) => r.listingId),
         unorderedEquals(['1', '2', '3', '4', '5', '6', '7']),
       );
-      final pages = requests.map((r) {
+      final pages = requests.skip(1).map((r) {
         final qp = jsonDecode(r.queryParameters['qp']);
         return (qp[2]['category'], qp[0]);
       }).toList();
@@ -454,7 +641,7 @@ void main() {
           client.myListings(_account(), count: 1),
           throwsFormatException,
         );
-        expect(requests, hasLength(2));
+        expect(requests, hasLength(3));
       }
     });
 
@@ -499,7 +686,7 @@ void main() {
         client.myListings(_account()),
         throwsA(isA<CommunityAuthException>()),
       );
-      expect(requests, hasLength(1));
+      expect(requests, hasLength(2));
     });
 
     test(
@@ -518,7 +705,7 @@ void main() {
                 .having((e) => e.partial.single.listingId, 'active row', '1'),
           ),
         );
-        expect(requests, hasLength(2));
+        expect(requests, hasLength(3));
       },
     );
 

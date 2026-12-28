@@ -495,6 +495,28 @@ void main() {
     expect(client.listingsCalls, 3);
   });
 
+  testWidgets('an empty completed category is distinct from unread listings', (
+    tester,
+  ) async {
+    final client = _Market()
+      ..listingsError = ListingsRateLimit(
+        SteamApiException(84, 'rate limit', '/market/actions'),
+        const [],
+        completed: const {MarketListingState.active},
+      );
+    final (_, _, l) = await _show(tester, marketClient: client);
+    expect(find.text(l.marketListingsIncomplete), findsOneWidget);
+    expect(find.text('${l.marketListingActive} (0)'), findsOneWidget);
+    expect(find.text('${l.marketListingOnHold} (—)'), findsOneWidget);
+    expect(find.text('${l.marketListingPending} (—)'), findsOneWidget);
+    expect(find.text('${l.marketListingsAll} (0)'), findsNothing);
+    expect(find.text(l.marketNoListings), findsNothing);
+    expect(find.text(l.marketCancelAll), findsNothing);
+    expect(find.byTooltip(l.marketCancel), findsNothing);
+    expect(find.byTooltip(l.marketReprice), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final cached in [false, true]) {
     testWidgets('throttled listings are read-only (cached: $cached)', (
       tester,
